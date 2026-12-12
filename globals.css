@@ -13,6 +13,8 @@
   --accent-soft: #fdecea;
   --good: #16a34a;
   --dot: rgba(20, 20, 26, 0.12);
+  --timer-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 14px rgba(20, 20, 26, 0.08),
+    0 18px 40px rgba(20, 20, 26, 0.08);
   --glow: rgba(240, 35, 34, 0.12);
   --ring: rgba(224, 38, 29, 0.16);
   --map-empty: #e6e6e1;
@@ -38,6 +40,8 @@
   --accent-soft: #2a1514;
   --good: #44e59a;
   --dot: rgba(255, 255, 255, 0.13);
+  --timer-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.7),
+    0 0 60px rgba(255, 74, 64, 0.14);
   --glow: rgba(240, 35, 34, 0.25);
   --ring: rgba(250, 72, 72, 0.18);
   --map-empty: #2a2a30;
@@ -215,9 +219,10 @@ header strong {
 h1 {
   font-size: clamp(56px, 10vw, 136px);
   line-height: 1;
-  margin: 22px 0 0;
-  font-weight: 700;
-  letter-spacing: -0.05em;
+  margin: 26px 0 6px;
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  text-shadow: var(--timer-shadow);
   font-variant-numeric: tabular-nums;
   display: flex;
   justify-content: center;
@@ -232,7 +237,10 @@ h1 span + span:before {
   height: 0.085em;
   background: var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0.28em var(--accent);
+  box-shadow:
+    0 0.28em var(--accent),
+    0 0 0.12em rgba(224, 38, 29, 0.35),
+    0 0.28em 0.12em rgba(224, 38, 29, 0.35);
   transform: translateY(-0.12em);
   margin: 0 0.13em 0 0.18em;
 }
@@ -310,7 +318,8 @@ h1 span + span:before {
 .faces {
   display: flex;
   width: fit-content;
-  margin: 14px auto 0;
+  margin: 12px auto 0;
+  box-shadow: var(--shadow);
   padding: 3px;
   gap: 2px;
   border: 1px solid var(--border);
@@ -343,11 +352,11 @@ h1 span + span:before {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  margin: 18px auto 0;
+  gap: 14px;
+  margin: 24px auto 28px;
 }
 .dial svg {
-  width: clamp(220px, 28vw, 300px);
+  width: clamp(200px, 24vw, 270px);
   height: auto;
   overflow: visible;
 }
@@ -355,7 +364,7 @@ h1 span + span:before {
   fill: var(--surface);
   stroke: var(--border-strong);
   stroke-width: 2;
-  filter: drop-shadow(0 6px 18px rgb(0 0 0 / 0.08));
+  filter: drop-shadow(0 10px 22px rgb(0 0 0 / 0.12));
 }
 .dial .left {
   fill: var(--accent);
@@ -403,10 +412,11 @@ h1 span + span:before {
   stroke-width: 2;
 }
 .dial span {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.8px;
   font-variant-numeric: tabular-nums;
+  text-shadow: var(--timer-shadow);
 }
 .stage {
   height: clamp(290px, 38vh, 400px);
@@ -539,12 +549,16 @@ h1 span + span:before {
 }
 .rules {
   max-width: 560px;
-  margin: 0 auto;
+  margin: 8px auto 0;
   font-size: 18px;
   letter-spacing: -0.2px;
 }
 .rules b {
   display: block;
+  line-height: 1.4;
+}
+.rules p {
+  margin: 6px 0 0;
 }
 
 /* Layout: every block below the game shares one width and rhythm. */
@@ -553,12 +567,12 @@ h1 span + span:before {
 .probability,
 .timeline {
   width: var(--width);
-  margin: 16px auto 0;
+  margin: 20px auto 0;
 }
 .insights {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 20px;
 }
 .insights.single {
   grid-template-columns: 1fr;

@@ -241,11 +241,11 @@ export default function Home() {
     lastDeadline.current = deadline;
     added.current = before === undefined ? 0 : deadline - before;
     if (before === undefined || added.current >= 1000) {
-      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Counting digits isn't motion, so this runs even with reduced motion on.
       tween.current = {
         from: shownRef.current,
         start: performance.now(),
-        duration: reduced ? 0 : before === undefined ? 2200 : 1100,
+        duration: before === undefined ? 2200 : 1100,
       };
     }
   }
