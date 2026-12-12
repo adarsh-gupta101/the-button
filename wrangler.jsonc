@@ -16,7 +16,7 @@
     "DODO_SAVE_PRODUCT": "pdt_0NttuGkYW824j1HExsN3X",
     // Cloudflare Turnstile human check (public site key). The check turns on
     // once this and the TURNSTILE_SECRET secret are both set.
-    "TURNSTILE_SITE_KEY": "",
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGsBDLMyqhwCRnGG",
     // Secrets are not kept here. Set them with `npx wrangler secret put NAME`:
     // DODO_API_KEY, DODO_WEBHOOK_SECRET, ADMIN_TOKEN and TURNSTILE_SECRET.
   },
