@@ -9,11 +9,25 @@ import {
   type Press,
 } from "./shared";
 
+// Cloudflare's rate limiting binding. Limits are set in wrangler.jsonc and are
+// counted per Cloudflare location, so they stop floods rather than enforce exact caps.
+type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
+type Env = {
+  ROOM: DurableObjectNamespace<ButtonRoom>;
+  VISITS: Limiter;
+  PRESSES: Limiter;
+};
 export default {
-  async fetch(req: Request, env: { ROOM: DurableObjectNamespace<ButtonRoom> }) {
+  async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
     if (url.pathname !== "/api/live" && url.pathname !== "/api/history")
       return new Response(null, { status: 404 });
+    const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+    if (!(await env.VISITS.limit({ key: url.pathname + ":" + ip })).success)
+      return new Response(null, {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      });
     const room = env.ROOM.getByName("global");
     if (url.pathname === "/api/history") return room.fetch(req);
     if (
@@ -24,10 +38,12 @@ export default {
     const country = String(req.cf?.country ?? "XX");
     const headers = new Headers(req.headers);
     headers.set("x-region", /^[A-Z]{2}$/.test(country) ? country : "XX");
+    // Kept only on the live connection for press limits, never written to storage.
+    headers.set("x-ip", ip);
     return room.fetch(new Request(req, { headers }));
   },
 };
-type Session = { id: string; country: string };
+type Session = { id: string; country: string; ip?: string };
 type Clock = {
   launch: number;
   started: number;
@@ -37,9 +53,9 @@ type Clock = {
   deadline: number;
   lowest: number;
 };
-export class ButtonRoom extends DurableObject {
+export class ButtonRoom extends DurableObject<Env> {
   sql = this.ctx.storage.sql;
-  constructor(ctx: DurableObjectState, env: unknown) {
+  constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql.exec(`
  CREATE TABLE IF NOT EXISTS clock (launch INTEGER,started INTEGER,clicks INTEGER,longest INTEGER,record INTEGER);
@@ -185,7 +201,11 @@ export class ButtonRoom extends DurableObject {
       now + start,
       start,
     );
-    const session = { id, country: req.headers.get("x-region")! };
+    const session: Session = {
+      id,
+      country: req.headers.get("x-region")!,
+      ip: req.headers.get("x-ip") ?? undefined,
+    };
     const [client, ws] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(ws, [id]);
     ws.serializeAttachment(session);
@@ -200,10 +220,19 @@ export class ButtonRoom extends DurableObject {
       headers: { "Sec-WebSocket-Protocol": id },
     });
   }
-  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
     if (typeof message !== "string" || message.length > 90) return;
     const session = ws.deserializeAttachment() as Session;
     const { id, country } = session;
+    // Other messages can run while this waits, so everything after it reads
+    // fresh state and stays synchronous.
+    if (
+      message === "press" &&
+      !(await this.env.PRESSES.limit({ key: session.ip ?? id })).success
+    ) {
+      ws.send(JSON.stringify({ type: "skip" }));
+      return;
+    }
     const now = Date.now();
     const clock = this.clock();
     const duration = now - clock.started;

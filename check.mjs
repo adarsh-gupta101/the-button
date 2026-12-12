@@ -5,18 +5,28 @@ const mf = new Miniflare({
   modules: true,
   compatibilityDate: "2026-05-15",
   durableObjects: { ROOM: { className: "ButtonRoom", useSQLite: true } },
+  // Small limits so the check can hit them quickly.
+  ratelimits: {
+    VISITS: { simple: { limit: 3, period: 60 } },
+    PRESSES: { simple: { limit: 2, period: 60 } },
+  },
   cf: false,
 });
 const url = "https://example.com";
-async function join(id, country) {
-  const r = await mf.dispatchFetch(url + "/api/live", {
+let addresses = 0;
+function open(id, country, ip = "10.0." + addresses++ + ".1") {
+  return mf.dispatchFetch(url + "/api/live", {
     cf: { country },
     headers: {
+      "cf-connecting-ip": ip,
       Origin: url,
       Upgrade: "websocket",
       "Sec-WebSocket-Protocol": id.length === 32 ? id : id.repeat(32),
     },
   });
+}
+async function join(id, country, ip) {
+  const r = await open(id, country, ip);
   if (!r.webSocket) throw Error(await r.text());
   const ws = r.webSocket;
   const messages = [];
@@ -73,7 +83,11 @@ try {
     await client.next("score");
     client.ws.close();
   }
-  const recent = await (await mf.dispatchFetch(url + "/api/history")).json();
+  const recent = await (
+    await mf.dispatchFetch(url + "/api/history", {
+      headers: { "cf-connecting-ip": "10.9.9.9" },
+    })
+  ).json();
   const older = await (
     await mf.dispatchFetch(
       url + "/api/history?before=" + recent.at(-1).sequence,
@@ -88,8 +102,33 @@ try {
     new Set([...recent, ...older].map((row) => row.sequence)).size,
     83,
   );
+  // One address with many browser IDs: presses past the per-address limit are skipped.
+  const bot = await join("c", "IN", "10.6.6.6");
+  bot.ws.send("press");
+  await bot.next("score");
+  const second = await join("d", "IN", "10.6.6.6");
+  second.ws.send("press");
+  await second.next("score");
+  const third = await join("e", "IN", "10.6.6.6");
+  third.ws.send("press");
+  await third.next("skip");
+  // A fourth connection from the same address within a minute is refused.
+  assert.equal((await open("f", "IN", "10.6.6.6")).status, 429);
+  for (let i = 0; i < 3; i++)
+    await mf.dispatchFetch(url + "/api/history", {
+      headers: { "cf-connecting-ip": "10.7.7.7" },
+    });
+  assert.equal(
+    (
+      await mf.dispatchFetch(url + "/api/history", {
+        headers: { "cf-connecting-ip": "10.7.7.7" },
+      })
+    ).status,
+    429,
+  );
+  for (const s of [bot, second, third]) s.ws.close();
   console.log(
-    "Passed live sync, presence, voting, country detection, time bonus and 83 archived presses.",
+    "Passed live sync, presence, voting, country detection, time bonus, rate limits and 83 archived presses.",
   );
   for (const s of [a, b, duplicate]) s.ws.close();
 } finally {
