@@ -12,7 +12,13 @@ async function fakeDodo(req) {
   )
     return new Response(null, { status: 401 });
   if (req.method === "POST" && u.pathname === "/checkouts") {
-    const n = dodo.checkouts.push(await req.json());
+    const body = await req.json();
+    if (body.discount_codes?.includes("BADCODE"))
+      return Response.json(
+        { code: "INVALID_DISCOUNT_CODE", message: "Invalid Discount Code" },
+        { status: 422 },
+      );
+    const n = dodo.checkouts.push(body);
     return Response.json({
       session_id: "cks_" + n,
       checkout_url: "https://test.checkout.dodopayments.com/" + n,
@@ -179,13 +185,14 @@ try {
       headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }) },
       body: JSON.stringify(order),
     });
-  function pay(payment, session, total, key = signingKey) {
+  function pay(payment, session, total, key = signingKey, discounts = null) {
     dodo.payments.set(payment, {
       payment_id: payment,
       status: "succeeded",
       currency: "USD",
       total_amount: total,
       checkout_session_id: session,
+      discounts,
     });
     const body = JSON.stringify({
       business_id: "bus_test",
@@ -225,12 +232,15 @@ try {
   assert.equal((await buy(sponsor, null)).status, 403);
   assert.equal((await buy({ ...sponsor, url: "javascript:alert(1)" })).status, 400);
   assert.equal((await buy({ ...sponsor, amount: 100 })).status, 400);
+  assert.equal((await buy({ ...sponsor, amount: 550 })).status, 400);
   const checkout = await buy(sponsor);
   assert.equal(checkout.status, 200);
   assert.match((await checkout.json()).url, /^https:\/\/test\.checkout/);
   assert.deepEqual(dodo.checkouts[0].product_cart, [
     { product_id: "pdt_sponsor", quantity: 1, amount: 2000 },
   ]);
+  assert.equal(dodo.checkouts[0].discount_codes, undefined);
+  assert.equal(dodo.checkouts[0].feature_flags.allow_discount_code, false);
   assert.equal((await pay("pay_1", "cks_1", 2000, randomBytes(24))).status, 401);
   assert.equal((await pay("pay_1", "cks_1", 2000)).status, 200);
   assert.equal((await pay("pay_1", "cks_1", 2000)).status, 200);
@@ -268,6 +278,26 @@ try {
   orders = await (await admin("/api/admin/orders")).json();
   assert.equal(orders.find((o) => o.id === spam.id).status, "refunded");
   assert.equal((await admin("/api/admin/decide", { id: spam.id, approve: true })).status, 409);
+  // Discount codes: invalid ones get a clear message; a valid one buys the
+  // chosen amount for less, so it ranks at the full amount.
+  const bad = await buy({ ...sponsor, title: "Bad", code: "badcode" });
+  assert.equal(bad.status, 400);
+  assert.equal((await bad.json()).error, "That discount code isn't valid.");
+  assert.equal((await buy({ ...sponsor, title: "Half Off", code: "half50" })).status, 200);
+  assert.deepEqual(dodo.checkouts[3].discount_codes, ["HALF50"]);
+  await pay("pay_4", "cks_4", 1000, signingKey, [{ code: "HALF50", type: "percentage" }]);
+  // Without a code, only what was charged counts.
+  await buy({ ...sponsor, title: "Lowballer", amount: 3000 });
+  await pay("pay_5", "cks_5", 500);
+  orders = await (await admin("/api/admin/orders")).json();
+  const half = orders.find((o) => o.title === "Half Off");
+  assert.equal(half.code, "HALF50");
+  assert.equal(half.amount, 2000);
+  assert.equal(half.paid_amount, 1000);
+  assert.equal(orders.find((o) => o.title === "Lowballer").amount, 500);
+  await admin("/api/admin/decide", { id: half.id, approve: true });
+  board = (await viewer.next("state")).state.sponsors;
+  assert.deepEqual(board.map((s) => s.title), ["Acme Rockets", "Half Off", "Time Lord"]);
   viewer.ws.close();
   console.log(
     "Passed live sync, presence, voting, country detection, time bonus, rate limits, payments, moderation and 83 archived presses.",

@@ -68,7 +68,11 @@ export type Sponsor = {
 export type OrderInput = Pick<
   Sponsor,
   "kind" | "title" | "url" | "description" | "amount"
->;
+> & {
+  // Optional Dodo discount code. It lowers the price paid; rank and bought
+  // hours still use the amount chosen.
+  code: string;
+};
 export function saveHours(amount: number) {
   return Math.min(maxSaveHours, Math.floor(amount / hourPrice));
 }
@@ -88,6 +92,7 @@ export function checkOrder(input: unknown): OrderInput | string {
   const description = clean(raw.description);
   const url = clean(raw.url);
   const amount = Number(raw.amount);
+  const code = clean(raw.code).toUpperCase();
   if (!title || title.length > 60) return "Title must be 1 to 60 characters.";
   if (description.length > 140)
     return "Description must be 140 characters or fewer.";
@@ -99,11 +104,23 @@ export function checkOrder(input: unknown): OrderInput | string {
   }
   if (!["http:", "https:"].includes(parsed.protocol) || url.length > 200)
     return "Enter a full link starting with https://";
-  if (!Number.isInteger(amount) || amount < minPrice || amount > maxPrice)
+  // Whole dollars from $5 up.
+  if (
+    !Number.isInteger(amount) ||
+    amount % 100 !== 0 ||
+    amount < minPrice ||
+    amount > maxPrice
+  )
     return (
-      "Amount must be between " + dollars(minPrice) + " and " + dollars(maxPrice) + "."
+      "Amount must be a whole-dollar amount from " +
+      dollars(minPrice) +
+      " to " +
+      dollars(maxPrice) +
+      "."
     );
-  return { kind, title, url: parsed.href, description, amount };
+  if (code && !/^[A-Z0-9_-]{3,40}$/.test(code))
+    return "That discount code doesn't look right.";
+  return { kind, title, url: parsed.href, description, amount, code };
 }
 export function clock(seconds: number) {
   return [

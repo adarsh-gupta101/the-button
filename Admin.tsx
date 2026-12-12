@@ -14,6 +14,8 @@ type Order = {
   paid: number | null;
   expires: number | null;
   added: number;
+  code: string | null;
+  paid_amount: number | null;
 };
 const labels: Record<string, string> = {
   paid: "Waiting for review",
@@ -131,6 +133,10 @@ export default function Admin() {
               {o.status === "approved" &&
                 o.expires &&
                 " · until " + new Date(o.expires).toLocaleString()}
+              {o.code && " · code " + o.code}
+              {o.paid_amount != null &&
+                o.paid_amount !== o.amount &&
+                " · charged " + dollars(o.paid_amount)}
               {o.payment && " · " + o.payment}
             </small>
           </p>

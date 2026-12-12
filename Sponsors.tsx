@@ -19,6 +19,7 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
     url: "",
     description: "",
     amount: String(minPrice / 100),
+    code: "",
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,17 +104,41 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
           onChange={field("description")}
         />
       </label>
-      <label>
-        Amount (USD)
-        <input
-          required
-          type="number"
-          min={minPrice / 100}
-          step="1"
-          value={form.amount}
-          onChange={field("amount")}
-        />
-      </label>
+      <div className="pair">
+        <label>
+          Amount (USD)
+          <input
+            required
+            type="number"
+            inputMode="numeric"
+            min={minPrice / 100}
+            step="1"
+            value={form.amount}
+            onChange={field("amount")}
+          />
+        </label>
+        <label>
+          Discount code <small>optional</small>
+          <input
+            maxLength={40}
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={form.code}
+            onChange={(e) =>
+              setForm({ ...form, code: e.target.value.toUpperCase() })
+            }
+          />
+        </label>
+      </div>
+      <p>
+        Minimum {dollars(minPrice)}, whole dollars.
+        {form.code &&
+          " Your code is applied at checkout; your rank" +
+            (form.kind === "save" ? " and hours" : "") +
+            " still count the full " +
+            (cents > 0 ? dollars(cents) : "amount") +
+            "."}
+      </p>
       {form.kind === "save" && (
         <p>
           {hours >= 1
@@ -131,7 +156,11 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
           Cancel
         </button>
         <button className="primary" disabled={busy}>
-          {busy ? "Opening checkout…" : "Pay " + (cents > 0 ? dollars(cents) : "")}
+          {busy
+            ? "Opening checkout…"
+            : form.code
+              ? "Apply code and continue"
+              : "Pay " + (cents > 0 ? dollars(cents) : "")}
         </button>
       </nav>
       <small>

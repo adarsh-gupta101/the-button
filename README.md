@@ -28,6 +28,8 @@ Visitors can pay to put a title, link and short description on the Sponsors boar
 4. Deploy, buy a spot with a Dodo test card, approve it at `/#admin`.
 5. To take real money: complete Dodo's business verification, create the same products, key and webhook in live mode, set `DODO_MODE` to `live`, update the product IDs and the two Dodo secrets.
 
+Amounts are whole dollars from $5. Buyers can enter a Dodo discount code in the form (Dodo's own code box is turned off, so every order records its code). A code lowers what they pay, but rank and bought hours still use the amount they chose; without a code, only what was actually charged counts. Create codes in Dodo under Discounts, and give 100%-off codes a usage limit, since a free code with a high chosen amount would take the top spot.
+
 The server never trusts the webhook body: after checking the signature it fetches the payment from Dodo and matches it to the checkout it created. Webhook retries are harmless. Orders live in the current `GAME`, so changing `GAME` also starts a fresh sponsor board.
 
 ## Local development

@@ -45,7 +45,11 @@ test("promotion orders are cleaned and checked", () => {
     ...ok,
     title: "Acme Rockets",
     url: "https://acme.example/",
+    code: "",
   });
+  assert.equal(checkOrder({ ...ok, code: " spring-25 " }).code, "SPRING-25");
+  assert.equal(typeof checkOrder({ ...ok, code: "no spaces!" }), "string");
+  assert.equal(typeof checkOrder({ ...ok, amount: 550 }), "string");
   assert.equal(typeof checkOrder({ ...ok, url: "javascript:alert(1)" }), "string");
   assert.equal(typeof checkOrder({ ...ok, url: "acme.example" }), "string");
   assert.equal(typeof checkOrder({ ...ok, amount: 499 }), "string");

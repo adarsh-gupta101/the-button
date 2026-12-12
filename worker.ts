@@ -13,7 +13,14 @@ import {
   type Press,
   type Sponsor,
 } from "./shared";
-import { dodo, paymentsReady, same, verifyWebhook, type PayEnv } from "./payments";
+import {
+  dodo,
+  DodoError,
+  paymentsReady,
+  same,
+  verifyWebhook,
+  type PayEnv,
+} from "./payments";
 
 // Cloudflare's rate limiting binding. Limits are set in wrangler.jsonc and are
 // counted per Cloudflare location, so they stop floods rather than enforce exact caps.
@@ -106,9 +113,27 @@ async function checkout(req: Request, env: Env, room: Room, url: URL) {
     ],
     return_url: url.origin + "/?order=" + id,
     metadata: { order: id, kind: order.kind },
+    // Codes come only from our form, so every order records its code.
+    ...(order.code && { discount_codes: [order.code] }),
+    feature_flags: { allow_discount_code: false },
   });
   } catch (error) {
     console.error(error);
+    if (
+      order.code &&
+      error instanceof DodoError &&
+      /DISCOUNT/.test(error.code)
+    )
+      return json(
+        {
+          error: /EXPIRED/.test(error.code)
+            ? "That discount code has expired."
+            : /LIMIT/.test(error.code)
+              ? "That discount code has been used up."
+              : "That discount code isn't valid.",
+        },
+        400,
+      );
     return json({ error: "Couldn't start checkout. Try again." }, 502);
   }
   await room.addOrder(id, session.session_id, order);
@@ -143,6 +168,8 @@ async function webhook(req: Request, env: Env, room: Room) {
     payment.checkout_session_id,
     payment.payment_id,
     Number(payment.total_amount),
+    (Array.isArray(payment.discounts) && payment.discounts.length > 0) ||
+      !!payment.discount_id,
   );
   if (result.refund) await refund(env, room, result.refund, id, result.reason);
   return json({ ok: true });
@@ -202,6 +229,8 @@ type Order = OrderInput & {
   approved: number | null;
   expires: number | null;
   added: number;
+  // What Dodo charged, after any discount code and including tax.
+  paid_amount: number | null;
 };
 type Clock = {
   launch: number;
@@ -250,6 +279,10 @@ export class ButtonRoom extends DurableObject<Env> {
  CREATE INDEX IF NOT EXISTS saves ON events(remaining ASC,sequence ASC);
  CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,session TEXT UNIQUE,kind TEXT,title TEXT,url TEXT,description TEXT,amount INTEGER,status TEXT,payment TEXT,created INTEGER,paid INTEGER,approved INTEGER,expires INTEGER,added INTEGER);
  CREATE INDEX IF NOT EXISTS board ON orders(status,amount DESC);`);
+    if (!columns("orders").has("code"))
+      this.sql.exec("ALTER TABLE orders ADD COLUMN code TEXT");
+    if (!columns("orders").has("paid_amount"))
+      this.sql.exec("ALTER TABLE orders ADD COLUMN paid_amount INTEGER");
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
@@ -284,7 +317,7 @@ export class ButtonRoom extends DurableObject<Env> {
       now - 2 * day,
     );
     this.sql.exec(
-      "INSERT INTO orders(id,session,kind,title,url,description,amount,status,created,added) VALUES(?,?,?,?,?,?,?,'open',?,0)",
+      "INSERT INTO orders(id,session,kind,title,url,description,amount,code,status,created,added) VALUES(?,?,?,?,?,?,?,?,'open',?,0)",
       id,
       session,
       order.kind,
@@ -292,6 +325,7 @@ export class ButtonRoom extends DurableObject<Env> {
       order.url,
       order.description,
       order.amount,
+      order.code || null,
       now,
     );
   }
@@ -300,6 +334,7 @@ export class ButtonRoom extends DurableObject<Env> {
     session: string,
     payment: string,
     total: number,
+    discounted: boolean,
   ): { refund?: string; reason: string } {
     const order = this.sql
       .exec<Order>("SELECT * FROM orders WHERE session=?", session)
@@ -309,14 +344,18 @@ export class ButtonRoom extends DurableObject<Env> {
     if (order.status === "refund") return { refund: order.id, reason: late };
     if (order.status !== "open") return { reason: "" };
     const now = Date.now();
-    // Rank by what was actually charged, in case it differs from the request.
-    const amount = Math.min(order.amount, total || order.amount);
+    // A discount code buys the chosen amount for less. Without one, credit no
+    // more than was actually charged, in case the price was changed at checkout.
+    const amount = discounted
+      ? order.amount
+      : Math.min(order.amount, total || order.amount);
     if (order.kind !== "save") {
       this.sql.exec(
-        "UPDATE orders SET status='paid',payment=?,amount=?,paid=? WHERE id=?",
+        "UPDATE orders SET status='paid',payment=?,amount=?,paid=?,paid_amount=? WHERE id=?",
         payment,
         amount,
         now,
+        total,
         order.id,
       );
       return { reason: "" };
@@ -324,10 +363,11 @@ export class ButtonRoom extends DurableObject<Env> {
     const hours = saveHours(amount);
     if (this.over() || !this.started() || hours < 1) {
       this.sql.exec(
-        "UPDATE orders SET status='refund',payment=?,amount=?,paid=? WHERE id=?",
+        "UPDATE orders SET status='refund',payment=?,amount=?,paid=?,paid_amount=? WHERE id=?",
         payment,
         amount,
         now,
+        total,
         order.id,
       );
       return { refund: order.id, reason: late };
@@ -337,10 +377,11 @@ export class ButtonRoom extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("UPDATE clock SET deadline=?", next);
       this.sql.exec(
-        "UPDATE orders SET status='paid',payment=?,amount=?,paid=?,added=? WHERE id=?",
+        "UPDATE orders SET status='paid',payment=?,amount=?,paid=?,paid_amount=?,added=? WHERE id=?",
         payment,
         amount,
         now,
+        total,
         next - deadline,
         order.id,
       );
