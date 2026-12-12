@@ -92,7 +92,7 @@ export default function Home() {
         shown
           ? "Tick the box below to confirm you're human."
           : wantPress.current
-            ? "Checking you're human…"
+            ? "Checking you're human… the first check can take a few seconds."
             : "",
       ),
     )
@@ -278,7 +278,7 @@ export default function Home() {
           });
         } else if (msg.type === "verify") {
           wantPress.current = true;
-          setMessage("Checking you're human…");
+          setMessage("Checking you're human… the first check can take a few seconds.");
           const saved = savedPass();
           if (saved && !verified.current) send("human:" + saved);
           else {

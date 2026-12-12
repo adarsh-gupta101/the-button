@@ -59,8 +59,8 @@ export function getPass(
           if (error) fail(error);
           else done(value!);
         };
-        // Give up if the check stalls, unless the person is busy with the
-        // checkbox, which gets longer.
+        // Cloudflare can take 10-20 seconds on some networks, so only give up
+        // on a check that has truly stalled, and never while the checkbox is up.
         const limit = (ms: number) =>
           setTimeout(
             () =>
@@ -69,12 +69,10 @@ export function getPass(
                 : finish(Error("The human check is taking too long. Press again.")),
             ms,
           );
-        let timer = limit(15000);
+        let timer = limit(60000);
         widget = turnstile.render(box, {
           sitekey: siteKey,
           appearance: "interaction-only",
-          // Fail at once rather than retrying quietly; the next press tries again.
-          retry: "never",
           callback: (value: string) => finish(undefined, value),
           // Cloudflare's code says why (110200: this domain isn't on the widget).
           "error-callback": (code: string) => {
