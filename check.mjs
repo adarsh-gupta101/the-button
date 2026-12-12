@@ -10,6 +10,7 @@ const mf = new Miniflare({
     VISITS: { simple: { limit: 3, period: 60 } },
     PRESSES: { simple: { limit: 2, period: 60 } },
   },
+  bindings: { GAME: "global" },
   cf: false,
 });
 const url = "https://example.com";

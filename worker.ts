@@ -14,6 +14,8 @@ import {
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
 type Env = {
   ROOM: DurableObjectNamespace<ButtonRoom>;
+  // Which game the site serves. A new name starts a fresh, empty game.
+  GAME: string;
   VISITS: Limiter;
   PRESSES: Limiter;
 };
@@ -28,7 +30,7 @@ export default {
         status: 429,
         headers: { "Retry-After": "60" },
       });
-    const room = env.ROOM.getByName("global");
+    const room = env.ROOM.getByName(env.GAME || "global");
     if (url.pathname === "/api/history") return room.fetch(req);
     if (
       req.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||

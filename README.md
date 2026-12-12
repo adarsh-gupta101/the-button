@@ -14,6 +14,10 @@ Extract the ZIP and commit its contents at the repository root. Include package-
 
 The first visit starts the countdown, including your own smoke test. Keep the Worker name, binding and Durable Object class stable on later deployments to keep the data. A new deployment in a separate account has fresh statistics. Earlier D1 preview data is separate.
 
+## Starting a fresh game
+
+Change `GAME` in wrangler.jsonc (for example from `global` to `launch`) and deploy. The site then serves a new, empty game, and the first visit starts its clock. The previous game's data is kept but not shown; switch the name back to restore it. Don't change the Worker name, binding or class name to reset: change `GAME`.
+
 ## Local development
 
 Use Node.js 24. Run `npm ci` then `npm run dev`. Open the printed local URL in two different browser profiles. Rebuild after frontend edits. Local country metadata may differ from production. Use `npm test` to build, run the Wrangler deployment dry run, and exercise WebSockets, presence, voting, the event archive, names, the time bonus and the forecast in isolated storage. Manual deployment after `npx wrangler login` is available via `npm run deploy`.
