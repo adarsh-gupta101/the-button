@@ -563,6 +563,16 @@ export default function Home() {
         </div>
         <div className="stage">
           <div className="radar" />
+          {/* A hand-drawn nudge for people who haven't pressed yet. */}
+          {state && !ended && !state.personal.presses && (
+            <div className="nudge" aria-hidden="true">
+              <span>Go on, press it!</span>
+              <svg viewBox="0 0 120 100" fill="none">
+                <path d="M104 8 C 108 48, 78 78, 18 84" />
+                <path d="M32 72 L 16 84 L 33 95" />
+              </svg>
+            </div>
+          )}
           <button
             className="base"
             draggable={false}
