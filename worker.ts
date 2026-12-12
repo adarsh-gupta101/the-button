@@ -134,7 +134,13 @@ async function checkout(req: Request, env: Env, room: Room, url: URL) {
         },
         400,
       );
-    return json({ error: "Couldn't start checkout. Try again." }, 502);
+    // Include Dodo's status and error code so problems can be diagnosed from
+    // the message alone. It names no secrets.
+    const detail =
+      error instanceof DodoError
+        ? " (Dodo " + error.status + (error.code ? " " + error.code : "") + ")"
+        : "";
+    return json({ error: "Couldn't start checkout" + detail + ". Try again." }, 502);
   }
   await room.addOrder(id, session.session_id, order);
   return json({ url: session.checkout_url });
