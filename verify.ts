@@ -1,6 +1,6 @@
 // Cloudflare Turnstile human check. A browser solves the (usually invisible)
 // challenge once, and gets a signed pass for its visitor ID that the game
-// server accepts for presses for the next two hours. With no keys set, the
+// server accepts for presses for the next day. With no keys set, the
 // check is off.
 
 export type HumanEnv = {
@@ -8,7 +8,7 @@ export type HumanEnv = {
   TURNSTILE_SECRET?: string;
 };
 
-export const passHours = 2;
+export const passHours = 24;
 
 export function humanReady(env: HumanEnv) {
   return !!(env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET);
@@ -51,7 +51,8 @@ export async function checkPass(
   const match = /^(\d{13})\.([\w-]{43})$/.exec(pass);
   if (!match) return 0;
   const expires = Number(match[1]);
-  if (expires <= now || expires > now + passHours * 3600000) return 0;
+  // The server that issued the pass may have a slightly different clock.
+  if (expires <= now || expires > now + passHours * 3600000 + 300000) return 0;
   const expected = await sign(secret, id, expires);
   let diff = 0;
   for (let i = 0; i < expected.length; i++)

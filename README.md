@@ -40,7 +40,7 @@ Each browser can press once every 5 seconds. To stop one script from posing as m
 2. Put the site key in `TURNSTILE_SITE_KEY` in `wrangler.jsonc`.
 3. Add the secret key as a Secret named `TURNSTILE_SECRET` (Worker → Settings → Variables and Secrets, or `npx wrangler secret put TURNSTILE_SECRET`).
 
-The check turns on once both are set. A solved check is good for 2 hours per browser.
+The check turns on once both are set. A solved check is good for 24 hours per browser. The site key is also in `index.html` (`turnstile-site-key`) so the check can start as the page opens; `npm test` fails if the two differ.
 
 ## Local development
 

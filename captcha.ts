@@ -73,9 +73,19 @@ export function getPass(
         widget = turnstile.render(box, {
           sitekey: siteKey,
           appearance: "interaction-only",
+          // Fail at once rather than retrying quietly; the next press tries again.
+          retry: "never",
           callback: (value: string) => finish(undefined, value),
-          "error-callback": () => {
-            finish(Error("Couldn't confirm you're human. Press again."));
+          // Cloudflare's code says why (110200: this domain isn't on the widget).
+          "error-callback": (code: string) => {
+            console.warn("Turnstile error " + code);
+            finish(
+              Error(
+                "Couldn't confirm you're human (error " +
+                  code +
+                  "). Press again.",
+              ),
+            );
             return true;
           },
           "unsupported-callback": () =>

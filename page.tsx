@@ -153,6 +153,18 @@ export default function Home() {
     } catch {}
   }
 
+  // Start the human check as the page opens, before the game connects, so
+  // it's usually finished by the first press.
+  useEffect(() => {
+    const key = document
+      .querySelector<HTMLMetaElement>('meta[name="turnstile-site-key"]')
+      ?.content;
+    // The real key only works on the live domains.
+    const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    if (!key || local || savedPass() || !humanBox.current) return;
+    siteKey.current ??= key;
+    proveHuman();
+  }, []);
   // Returning from Dodo checkout.
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -516,6 +528,9 @@ export default function Home() {
           <div className="radar" />
           <button
             className="base"
+            draggable={false}
+            onDragStart={(e) => e.preventDefault()}
+            onContextMenu={(e) => e.preventDefault()}
             aria-label={"Add " + bonus / 1000 + " seconds to the global timer"}
             disabled={!state || busy || ended || offline}
             onClick={press}

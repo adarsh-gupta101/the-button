@@ -1,4 +1,6 @@
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { checkPass, issuePass } from "./verify.ts";
 import assert from "node:assert/strict";
 import {
   alias,
@@ -62,4 +64,27 @@ test("promotion orders are cleaned and checked", () => {
   assert.equal(saveHours(50000), 3);
   assert.equal(dollars(500), "$5");
   assert.equal(dollars(1250), "$12.50");
+});
+
+test("human pass", async () => {
+  const now = Date.now();
+  const id = "ab".repeat(16);
+  const pass = await issuePass("secret", id, now);
+  assert.ok((await checkPass("secret", id, pass, now)) > now);
+  // A pass from a server whose clock runs a little ahead still works.
+  const ahead = await issuePass("secret", id, now + 2000);
+  assert.ok((await checkPass("secret", id, ahead, now)) > now);
+  assert.equal(await checkPass("other", id, pass, now), 0);
+  assert.equal(await checkPass("secret", "cd".repeat(16), pass, now), 0);
+  assert.equal(await checkPass("secret", id, pass, now + 25 * 3600000), 0);
+});
+
+test("the page's Turnstile key matches wrangler.jsonc", () => {
+  const page = /name="turnstile-site-key" content="([^"]*)"/.exec(
+    readFileSync("index.html", "utf8"),
+  )?.[1];
+  const config = /"TURNSTILE_SITE_KEY":\s*"([^"]*)"/.exec(
+    readFileSync("wrangler.jsonc", "utf8"),
+  )?.[1];
+  assert.equal(page, config);
 });
