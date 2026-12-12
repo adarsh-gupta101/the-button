@@ -12,8 +12,8 @@
     // live product IDs to take real money. Both products are one-time, USD,
     // with Pay What You Want on and a $5 minimum price.
     "DODO_MODE": "test",
-    "DODO_SPONSOR_PRODUCT": "",
-    "DODO_SAVE_PRODUCT": "",
+    "DODO_SPONSOR_PRODUCT": "pdt_0Nttu8yqV2HtCByFeAel4",
+    "DODO_SAVE_PRODUCT": "pdt_0NttuGkYW824j1HExsN3X",
     // Secrets are not kept here. Set them with `npx wrangler secret put NAME`:
     // DODO_API_KEY, DODO_WEBHOOK_SECRET and ADMIN_TOKEN.
   },
