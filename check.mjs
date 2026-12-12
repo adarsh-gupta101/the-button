@@ -1,5 +1,33 @@
-import { Miniflare } from "miniflare";
+import { Miniflare, Response } from "miniflare";
 import assert from "node:assert/strict";
+import { createHmac, randomBytes } from "node:crypto";
+// A stand-in for Dodo Payments' API.
+const signingKey = randomBytes(24);
+const dodo = { checkouts: [], refunds: [], payments: new Map() };
+async function fakeDodo(req) {
+  const u = new URL(req.url);
+  if (
+    u.origin !== "https://test.dodopayments.com" ||
+    req.headers.get("authorization") !== "Bearer dodo_test_key"
+  )
+    return new Response(null, { status: 401 });
+  if (req.method === "POST" && u.pathname === "/checkouts") {
+    const n = dodo.checkouts.push(await req.json());
+    return Response.json({
+      session_id: "cks_" + n,
+      checkout_url: "https://test.checkout.dodopayments.com/" + n,
+    });
+  }
+  if (req.method === "GET" && u.pathname.startsWith("/payments/")) {
+    const payment = dodo.payments.get(u.pathname.slice("/payments/".length));
+    return payment ? Response.json(payment) : new Response(null, { status: 404 });
+  }
+  if (req.method === "POST" && u.pathname === "/refunds") {
+    dodo.refunds.push(await req.json());
+    return Response.json({ refund_id: "rf_" + dodo.refunds.length });
+  }
+  return new Response(null, { status: 404 });
+}
 const mf = new Miniflare({
   scriptPath: ".check/worker.js",
   modules: true,
@@ -10,7 +38,16 @@ const mf = new Miniflare({
     VISITS: { simple: { limit: 3, period: 60 } },
     PRESSES: { simple: { limit: 2, period: 60 } },
   },
-  bindings: { GAME: "global" },
+  bindings: {
+    GAME: "global",
+    DODO_MODE: "test",
+    DODO_API_KEY: "dodo_test_key",
+    DODO_WEBHOOK_SECRET: "whsec_" + signingKey.toString("base64"),
+    DODO_SPONSOR_PRODUCT: "pdt_sponsor",
+    DODO_SAVE_PRODUCT: "pdt_save",
+    ADMIN_TOKEN: "let-me-in",
+  },
+  outboundService: fakeDodo,
   cf: false,
 });
 const url = "https://example.com";
@@ -128,8 +165,112 @@ try {
     429,
   );
   for (const s of [bot, second, third]) s.ws.close();
+
+  // Payments: checkout, signed webhook, moderation, paid time and refunds.
+  let callers = 0;
+  const call = (path, init = {}) =>
+    mf.dispatchFetch(url + path, {
+      ...init,
+      headers: { "cf-connecting-ip": "10.8." + callers++ + ".1", ...init.headers },
+    });
+  const buy = (order, origin = url) =>
+    call("/api/checkout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }) },
+      body: JSON.stringify(order),
+    });
+  function pay(payment, session, total, key = signingKey) {
+    dodo.payments.set(payment, {
+      payment_id: payment,
+      status: "succeeded",
+      currency: "USD",
+      total_amount: total,
+      checkout_session_id: session,
+    });
+    const body = JSON.stringify({
+      business_id: "bus_test",
+      type: "payment.succeeded",
+      timestamp: new Date().toISOString(),
+      data: { payload_type: "Payment", payment_id: payment },
+    });
+    const id = "msg_" + payment + Math.random();
+    const stamp = String(Math.floor(Date.now() / 1000));
+    const signature = createHmac("sha256", key)
+      .update(id + "." + stamp + "." + body)
+      .digest("base64");
+    return mf.dispatchFetch(url + "/api/dodo/webhook", {
+      method: "POST",
+      headers: {
+        "webhook-id": id,
+        "webhook-timestamp": stamp,
+        "webhook-signature": "v1," + signature,
+      },
+      body,
+    });
+  }
+  const admin = (path, body, token = "let-me-in") =>
+    call(path, {
+      method: body ? "POST" : "GET",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+  const viewer = await join("9", "IN", "10.5.5.5");
+  const sponsor = {
+    kind: "sponsor",
+    title: "Acme Rockets",
+    url: "https://acme.example/",
+    description: "We go up.",
+    amount: 2000,
+  };
+  assert.equal((await buy(sponsor, null)).status, 403);
+  assert.equal((await buy({ ...sponsor, url: "javascript:alert(1)" })).status, 400);
+  assert.equal((await buy({ ...sponsor, amount: 100 })).status, 400);
+  const checkout = await buy(sponsor);
+  assert.equal(checkout.status, 200);
+  assert.match((await checkout.json()).url, /^https:\/\/test\.checkout/);
+  assert.deepEqual(dodo.checkouts[0].product_cart, [
+    { product_id: "pdt_sponsor", quantity: 1, amount: 2000 },
+  ]);
+  assert.equal((await pay("pay_1", "cks_1", 2000, randomBytes(24))).status, 401);
+  assert.equal((await pay("pay_1", "cks_1", 2000)).status, 200);
+  assert.equal((await pay("pay_1", "cks_1", 2000)).status, 200);
+  assert.equal((await admin("/api/admin/orders", undefined, "wrong")).status, 401);
+  let orders = await (await admin("/api/admin/orders")).json();
+  assert.deepEqual(orders.map((o) => o.status), ["paid"]);
+  assert.equal(viewer.init.state.sponsors.length, 0);
+  assert.equal(viewer.init.state.shop, true);
+  assert.equal((await admin("/api/admin/decide", { id: orders[0].id, approve: true })).status, 200);
+  let board = (await viewer.next("state")).state.sponsors;
+  assert.equal(board[0].title, "Acme Rockets");
+  assert.ok(board[0].expires - Date.now() > 6.9 * 86400000);
+
+  // A $10 save buys 2 hours, capped at 24:00:00 on the clock.
+  assert.equal((await buy({ ...sponsor, kind: "save", title: "Time Lord", amount: 1000 })).status, 200);
+  assert.equal(dodo.checkouts[1].product_cart[0].product_id, "pdt_save");
+  assert.equal((await pay("pay_2", "cks_2", 1000)).status, 200);
+  const boosted = (await viewer.next("state")).state;
+  assert.ok(boosted.deadline <= boosted.now + 86400000);
+  assert.equal((await viewer.next("boost")).hours, 2);
+  orders = await (await admin("/api/admin/orders")).json();
+  const save = orders.find((o) => o.kind === "save");
+  assert.equal(save.status, "paid");
+  await admin("/api/admin/decide", { id: save.id, approve: true });
+  board = (await viewer.next("state")).state.sponsors;
+  assert.deepEqual(board.map((s) => s.title), ["Acme Rockets", "Time Lord"]);
+
+  // Rejecting a sponsor spot refunds it and keeps it off the board.
+  await buy({ ...sponsor, title: "Spam", amount: 500 });
+  await pay("pay_3", "cks_3", 500);
+  orders = await (await admin("/api/admin/orders")).json();
+  const spam = orders.find((o) => o.title === "Spam");
+  assert.equal((await admin("/api/admin/decide", { id: spam.id, approve: false })).status, 200);
+  assert.deepEqual(dodo.refunds.map((r) => r.payment_id), ["pay_3"]);
+  orders = await (await admin("/api/admin/orders")).json();
+  assert.equal(orders.find((o) => o.id === spam.id).status, "refunded");
+  assert.equal((await admin("/api/admin/decide", { id: spam.id, approve: true })).status, 409);
+  viewer.ws.close();
   console.log(
-    "Passed live sync, presence, voting, country detection, time bonus, rate limits and 83 archived presses.",
+    "Passed live sync, presence, voting, country detection, time bonus, rate limits, payments, moderation and 83 archived presses.",
   );
   for (const s of [a, b, duplicate]) s.ws.close();
 } finally {

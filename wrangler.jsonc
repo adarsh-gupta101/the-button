@@ -6,7 +6,17 @@
   // Change this to start a brand-new game, for example "launch" or "season-2".
   // The old game's data is kept but no longer shown. Setting it back to an old
   // name brings that game back exactly as it was.
-  "vars": { "GAME": "global" },
+  "vars": {
+    "GAME": "global",
+    // Dodo Payments. "test" uses test cards; switch to "live" with live keys and
+    // live product IDs to take real money. Both products are one-time, USD,
+    // with Pay What You Want on and a $5 minimum price.
+    "DODO_MODE": "test",
+    "DODO_SPONSOR_PRODUCT": "",
+    "DODO_SAVE_PRODUCT": "",
+    // Secrets are not kept here. Set them with `npx wrangler secret put NAME`:
+    // DODO_API_KEY, DODO_WEBHOOK_SECRET and ADMIN_TOKEN.
+  },
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "ButtonRoom" }],
   },

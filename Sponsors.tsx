@@ -1,0 +1,218 @@
+import React, { useRef, useState } from "react";
+import { Megaphone, Clock3, X, ExternalLink } from "lucide-react";
+import {
+  checkOrder,
+  dollars,
+  hourPrice,
+  maxSaveHours,
+  minPrice,
+  promoDays,
+  saveHours,
+  type Kind,
+  type Sponsor,
+} from "./shared";
+
+function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
+  const [form, setForm] = useState({
+    kind,
+    title: "",
+    url: "",
+    description: "",
+    amount: String(minPrice / 100),
+  });
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const cents = Math.round(Number(form.amount) * 100);
+  const hours = saveHours(cents);
+  const field =
+    (name: keyof typeof form) =>
+    (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setForm({ ...form, [name]: e.target.value });
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    const order = checkOrder({ ...form, amount: cents });
+    if (typeof order === "string") return setError(order);
+    setBusy(true);
+    setError("");
+    try {
+      const r = await fetch("/api/checkout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(order),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok || !data.url) throw Error(data.error || "Checkout failed.");
+      location.href = data.url;
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="buy" onSubmit={submit}>
+      <div className="choice" role="radiogroup" aria-label="What to buy">
+        {(["sponsor", "save"] as const).map((k) => (
+          <button
+            type="button"
+            key={k}
+            role="radio"
+            aria-checked={form.kind === k}
+            onClick={() => setForm({ ...form, kind: k })}
+          >
+            {k === "sponsor" ? <Megaphone /> : <Clock3 />}
+            {k === "sponsor" ? "Sponsor spot" : "Buy time"}
+          </button>
+        ))}
+      </div>
+      <p>
+        {form.kind === "sponsor"
+          ? "Your link on the sponsor board, ranked by amount, for " +
+            promoDays +
+            " days after approval."
+          : dollars(hourPrice) +
+            " adds an hour to the clock the moment your payment clears (up to " +
+            maxSaveHours +
+            " hours, never past 24:00:00). Your link also joins the sponsor board."}
+      </p>
+      <label>
+        Title
+        <input
+          required
+          maxLength={60}
+          value={form.title}
+          onChange={field("title")}
+        />
+      </label>
+      <label>
+        Link
+        <input
+          required
+          type="url"
+          placeholder="https://"
+          maxLength={200}
+          value={form.url}
+          onChange={field("url")}
+        />
+      </label>
+      <label>
+        Short description <small>{form.description.length}/140</small>
+        <textarea
+          maxLength={140}
+          rows={2}
+          value={form.description}
+          onChange={field("description")}
+        />
+      </label>
+      <label>
+        Amount (USD)
+        <input
+          required
+          type="number"
+          min={minPrice / 100}
+          step="1"
+          value={form.amount}
+          onChange={field("amount")}
+        />
+      </label>
+      {form.kind === "save" && (
+        <p>
+          {hours >= 1
+            ? "Adds " + hours + (hours === 1 ? " hour." : " hours.")
+            : "Minimum " + dollars(hourPrice) + " for one hour."}
+          {cents >= hourPrice * (maxSaveHours + 1) &&
+            " Anything above " +
+              dollars(hourPrice * maxSaveHours) +
+              " only raises your rank."}
+        </p>
+      )}
+      {error && <p className="error">{error}</p>}
+      <nav>
+        <button type="button" onClick={onClose}>
+          Cancel
+        </button>
+        <button className="primary" disabled={busy}>
+          {busy ? "Opening checkout…" : "Pay " + (cents > 0 ? dollars(cents) : "")}
+        </button>
+      </nav>
+      <small>
+        Payments by Dodo Payments. Every listing is reviewed; a rejected sponsor
+        spot is refunded in full.
+      </small>
+    </form>
+  );
+}
+
+export function Sponsors({
+  sponsors,
+  time,
+  ended,
+  shop,
+}: {
+  sponsors: Sponsor[];
+  time: number;
+  ended: boolean;
+  shop: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [kind, setKind] = useState<Kind | null>(null);
+  const live = sponsors.filter((s) => s.expires > time);
+  function open(next: Kind) {
+    setKind(next);
+    dialog.current?.showModal();
+  }
+  function close() {
+    dialog.current?.close();
+    setKind(null);
+  }
+  return (
+    <section className="panel sponsors">
+      <h2>
+        <Megaphone />
+        Sponsors<small>{promoDays}-day spots</small>
+      </h2>
+      {live.length === 0 && <p>No sponsors yet. Top spot is up for grabs.</p>}
+      {live.map((s, i) => (
+        <div className="row" key={s.id}>
+          <em>{i + 1}</em>
+          <div>
+            <a
+              href={s.url}
+              target="_blank"
+              rel="sponsored nofollow noopener noreferrer"
+            >
+              {s.title} <ExternalLink />
+            </a>
+            {s.description && <p>{s.description}</p>}
+          </div>
+          {s.kind === "save" && s.added > 0 && (
+            <span className="badge" title="Time this sponsor added to the clock">
+              +{Math.max(1, Math.round(s.added / 60000))}m
+            </span>
+          )}
+          <b>{dollars(s.amount)}</b>
+        </div>
+      ))}
+      {shop && (
+      <nav>
+        <button onClick={() => open("sponsor")}>
+          <Megaphone /> Promote your link
+        </button>
+        {!ended && (
+          <button onClick={() => open("save")}>
+            <Clock3 /> Buy an hour
+          </button>
+        )}
+      </nav>
+      )}
+      <dialog ref={dialog} onClose={() => setKind(null)}>
+        <h2>
+          Promote on The Button
+          <button aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </h2>
+        {kind && <Buy key={kind} kind={kind} onClose={close} />}
+      </dialog>
+    </section>
+  );
+}

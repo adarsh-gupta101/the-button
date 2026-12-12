@@ -1,6 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alias, bonus, day, extend, forecast, clock } from "./shared.ts";
+import {
+  alias,
+  bonus,
+  checkOrder,
+  clock,
+  day,
+  dollars,
+  extend,
+  forecast,
+  saveHours,
+} from "./shared.ts";
 test("each press adds time, capped at 24 hours", () => {
   assert.equal(bonus, 10000);
   assert.equal(extend(1000 + 60000, 1000), 1000 + 60000 + bonus);
@@ -22,4 +32,30 @@ test("anonymous names and timer boundaries", () => {
   }
   assert.equal(clock(day / 1000), "24:00:00");
   assert.equal(clock(0), "00:00:00");
+});
+test("promotion orders are cleaned and checked", () => {
+  const ok = {
+    kind: "sponsor",
+    title: "  Acme\n Rockets ",
+    url: "https://acme.example",
+    description: "",
+    amount: 500,
+  };
+  assert.deepEqual(checkOrder(ok), {
+    ...ok,
+    title: "Acme Rockets",
+    url: "https://acme.example/",
+  });
+  assert.equal(typeof checkOrder({ ...ok, url: "javascript:alert(1)" }), "string");
+  assert.equal(typeof checkOrder({ ...ok, url: "acme.example" }), "string");
+  assert.equal(typeof checkOrder({ ...ok, amount: 499 }), "string");
+  assert.equal(typeof checkOrder({ ...ok, amount: 5.5 }), "string");
+  assert.equal(typeof checkOrder({ ...ok, title: "x".repeat(61) }), "string");
+  assert.equal(typeof checkOrder({ ...ok, kind: "free" }), "string");
+  assert.equal(typeof checkOrder(null), "string");
+  assert.equal(saveHours(500), 1);
+  assert.equal(saveHours(999), 1);
+  assert.equal(saveHours(50000), 3);
+  assert.equal(dollars(500), "$5");
+  assert.equal(dollars(1250), "$12.50");
 });

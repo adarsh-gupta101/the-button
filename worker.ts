@@ -1,37 +1,67 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   alias,
+  checkOrder,
   day,
   emojis,
   extend,
   pageSize,
+  promoDays,
+  saveHours,
   start,
+  type OrderInput,
   type Press,
+  type Sponsor,
 } from "./shared";
+import { dodo, paymentsReady, same, verifyWebhook, type PayEnv } from "./payments";
 
 // Cloudflare's rate limiting binding. Limits are set in wrangler.jsonc and are
 // counted per Cloudflare location, so they stop floods rather than enforce exact caps.
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
-type Env = {
+type Env = PayEnv & {
   ROOM: DurableObjectNamespace<ButtonRoom>;
   // Which game the site serves. A new name starts a fresh, empty game.
   GAME: string;
   VISITS: Limiter;
   PRESSES: Limiter;
+  // Password for the moderation page at /#admin.
+  ADMIN_TOKEN?: string;
 };
+const routes = [
+  "/api/live",
+  "/api/history",
+  "/api/checkout",
+  "/api/dodo/webhook",
+  "/api/admin/orders",
+  "/api/admin/decide",
+];
+function json(data: unknown, status = 200) {
+  return Response.json(data, {
+    status,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+async function readBody(req: Request, limit: number) {
+  const text = await req.text();
+  return text.length > limit ? null : text;
+}
 export default {
   async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
-    if (url.pathname !== "/api/live" && url.pathname !== "/api/history")
+    if (!routes.includes(url.pathname))
       return new Response(null, { status: 404 });
+    const room = env.ROOM.getByName(env.GAME || "global");
+    // Dodo's servers call this; its signature check replaces the rate limit.
+    if (url.pathname === "/api/dodo/webhook") return webhook(req, env, room);
     const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
     if (!(await env.VISITS.limit({ key: url.pathname + ":" + ip })).success)
       return new Response(null, {
         status: 429,
         headers: { "Retry-After": "60" },
       });
-    const room = env.ROOM.getByName(env.GAME || "global");
     if (url.pathname === "/api/history") return room.fetch(req);
+    if (url.pathname === "/api/checkout") return checkout(req, env, room, url);
+    if (url.pathname.startsWith("/api/admin/")) return admin(req, env, room);
     if (
       req.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
       req.headers.get("Origin") !== url.origin
@@ -45,7 +75,134 @@ export default {
     return room.fetch(new Request(req, { headers }));
   },
 };
+type Room = ReturnType<Env["ROOM"]["getByName"]>;
+async function checkout(req: Request, env: Env, room: Room, url: URL) {
+  if (req.method !== "POST" || req.headers.get("Origin") !== url.origin)
+    return json({ error: "Not allowed." }, 403);
+  if (!paymentsReady(env))
+    return json({ error: "Payments aren't set up yet." }, 503);
+  const body = await readBody(req, 4000);
+  let input: unknown = null;
+  try {
+    input = body && JSON.parse(body);
+  } catch {}
+  const order = checkOrder(input);
+  if (typeof order === "string") return json({ error: order }, 400);
+  if (order.kind === "save" && (await room.over()))
+    return json({ error: "The clock already hit zero." }, 409);
+  const id = crypto.randomUUID();
+  let session;
+  try {
+    session = await dodo(env, "POST", "/checkouts", {
+    product_cart: [
+      {
+        product_id:
+          order.kind === "save"
+            ? env.DODO_SAVE_PRODUCT
+            : env.DODO_SPONSOR_PRODUCT,
+        quantity: 1,
+        amount: order.amount,
+      },
+    ],
+    return_url: url.origin + "/?order=" + id,
+    metadata: { order: id, kind: order.kind },
+  });
+  } catch (error) {
+    console.error(error);
+    return json({ error: "Couldn't start checkout. Try again." }, 502);
+  }
+  await room.addOrder(id, session.session_id, order);
+  return json({ url: session.checkout_url });
+}
+async function webhook(req: Request, env: Env, room: Room) {
+  if (req.method !== "POST" || !paymentsReady(env))
+    return new Response(null, { status: 404 });
+  const body = await readBody(req, 200000);
+  if (
+    !body ||
+    !(await verifyWebhook(env.DODO_WEBHOOK_SECRET!, req.headers, body))
+  )
+    return new Response(null, { status: 401 });
+  const event = JSON.parse(body);
+  const id = event?.data?.payment_id;
+  if (event?.type !== "payment.succeeded" || typeof id !== "string")
+    return json({ ignored: true });
+  // Ask Dodo directly rather than trusting the event body.
+  const payment = await dodo(
+    env,
+    "GET",
+    "/payments/" + encodeURIComponent(id),
+  );
+  if (
+    payment.status !== "succeeded" ||
+    payment.currency !== "USD" ||
+    typeof payment.checkout_session_id !== "string"
+  )
+    return json({ ignored: true });
+  const result = await room.markPaid(
+    payment.checkout_session_id,
+    payment.payment_id,
+    Number(payment.total_amount),
+  );
+  if (result.refund) await refund(env, room, result.refund, id, result.reason);
+  return json({ ok: true });
+}
+async function refund(
+  env: Env,
+  room: Room,
+  order: string,
+  payment: string,
+  reason: string,
+) {
+  await dodo(env, "POST", "/refunds", { payment_id: payment, reason });
+  await room.markRefunded(order);
+}
+async function admin(req: Request, env: Env, room: Room) {
+  if (
+    !env.ADMIN_TOKEN ||
+    !same(req.headers.get("Authorization") ?? "", "Bearer " + env.ADMIN_TOKEN)
+  )
+    return json({ error: "Wrong password." }, 401);
+  if (new URL(req.url).pathname === "/api/admin/orders")
+    return json(await room.listOrders());
+  if (req.method !== "POST") return json({ error: "Not allowed." }, 405);
+  let input: { id?: unknown; approve?: unknown } = {};
+  try {
+    input = JSON.parse((await readBody(req, 1000)) ?? "{}");
+  } catch {}
+  if (typeof input.id !== "string") return json({ error: "Missing id." }, 400);
+  const result = await room.decide(input.id, input.approve === true);
+  if ("error" in result) return json(result, 409);
+  if (result.refund)
+    await refund(
+      env,
+      room,
+      input.id,
+      result.refund,
+      "The promotion was not approved.",
+    );
+  return json({ ok: true });
+}
 type Session = { id: string; country: string; ip?: string };
+type Order = OrderInput & {
+  id: string;
+  session: string;
+  // refund: paid save arrived after zero. rejecting: rejected, refund pending.
+  status:
+    | "open"
+    | "paid"
+    | "approved"
+    | "refund"
+    | "rejecting"
+    | "refunded"
+    | "hidden";
+  payment: string | null;
+  created: number;
+  paid: number | null;
+  approved: number | null;
+  expires: number | null;
+  added: number;
+};
 type Clock = {
   launch: number;
   started: number;
@@ -90,13 +247,145 @@ export class ButtonRoom extends DurableObject<Env> {
  UPDATE scores SET closest=${day}-best;`);
     this.sql.exec(`
  DROP INDEX IF EXISTS high;
- CREATE INDEX IF NOT EXISTS saves ON events(remaining ASC,sequence ASC);`);
+ CREATE INDEX IF NOT EXISTS saves ON events(remaining ASC,sequence ASC);
+ CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,session TEXT UNIQUE,kind TEXT,title TEXT,url TEXT,description TEXT,amount INTEGER,status TEXT,payment TEXT,created INTEGER,paid INTEGER,approved INTEGER,expires INTEGER,added INTEGER);
+ CREATE INDEX IF NOT EXISTS board ON orders(status,amount DESC);`);
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
   }
   clock() {
     return this.sql.exec<Clock>("SELECT * FROM clock").one();
+  }
+  started() {
+    return this.sql.exec("SELECT 1 FROM clock").toArray().length > 0;
+  }
+  sponsors(now: number) {
+    return this.sql
+      .exec<Sponsor>(
+        "SELECT id,kind,title,url,description,amount,added,expires FROM orders WHERE status='approved' AND expires>? ORDER BY amount DESC,approved LIMIT 10",
+        now,
+      )
+      .toArray();
+  }
+  // Sends every viewer the latest state, if the game has started.
+  update(now: number) {
+    if (this.started()) this.broadcast({ type: "state", state: this.snapshot(now) });
+  }
+  // The methods below are called by the Worker for payments and moderation.
+  over() {
+    return this.started() && this.clock().deadline <= Date.now();
+  }
+  addOrder(id: string, session: string, order: OrderInput) {
+    const now = Date.now();
+    // Checkouts nobody finished within two days are dropped.
+    this.sql.exec(
+      "DELETE FROM orders WHERE status='open' AND created<?",
+      now - 2 * day,
+    );
+    this.sql.exec(
+      "INSERT INTO orders(id,session,kind,title,url,description,amount,status,created,added) VALUES(?,?,?,?,?,?,?,'open',?,0)",
+      id,
+      session,
+      order.kind,
+      order.title,
+      order.url,
+      order.description,
+      order.amount,
+      now,
+    );
+  }
+  // Safe to call more than once for the same payment: Dodo retries webhooks.
+  markPaid(
+    session: string,
+    payment: string,
+    total: number,
+  ): { refund?: string; reason: string } {
+    const order = this.sql
+      .exec<Order>("SELECT * FROM orders WHERE session=?", session)
+      .toArray()[0];
+    const late = "The clock had already reached zero.";
+    if (!order) return { reason: "" };
+    if (order.status === "refund") return { refund: order.id, reason: late };
+    if (order.status !== "open") return { reason: "" };
+    const now = Date.now();
+    // Rank by what was actually charged, in case it differs from the request.
+    const amount = Math.min(order.amount, total || order.amount);
+    if (order.kind !== "save") {
+      this.sql.exec(
+        "UPDATE orders SET status='paid',payment=?,amount=?,paid=? WHERE id=?",
+        payment,
+        amount,
+        now,
+        order.id,
+      );
+      return { reason: "" };
+    }
+    const hours = saveHours(amount);
+    if (this.over() || !this.started() || hours < 1) {
+      this.sql.exec(
+        "UPDATE orders SET status='refund',payment=?,amount=?,paid=? WHERE id=?",
+        payment,
+        amount,
+        now,
+        order.id,
+      );
+      return { refund: order.id, reason: late };
+    }
+    const { deadline } = this.clock();
+    const next = Math.min(now + day, deadline + hours * 3600000);
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("UPDATE clock SET deadline=?", next);
+      this.sql.exec(
+        "UPDATE orders SET status='paid',payment=?,amount=?,paid=?,added=? WHERE id=?",
+        payment,
+        amount,
+        now,
+        next - deadline,
+        order.id,
+      );
+    });
+    this.update(now);
+    this.broadcast({ type: "boost", hours, added: next - deadline });
+    return { reason: "" };
+  }
+  markRefunded(id: string) {
+    this.sql.exec("UPDATE orders SET status='refunded' WHERE id=?", id);
+  }
+  listOrders() {
+    return this.sql
+      .exec<Order>(
+        "SELECT * FROM orders WHERE status!='open' ORDER BY (status='paid') DESC,paid DESC LIMIT 200",
+      )
+      .toArray();
+  }
+  // Approve shows a paid order on the board for promoDays. Rejecting a sponsor
+  // spot refunds it. A rejected save keeps the time it bought but is never shown.
+  decide(id: string, approve: boolean): { error: string } | { refund?: string } {
+    const order = this.sql
+      .exec<Order>("SELECT * FROM orders WHERE id=?", id)
+      .toArray()[0];
+    // "rejecting" means an earlier refund call failed, so rejecting can be retried.
+    const retry = order?.status === "rejecting" && !approve;
+    if (!order || (order.status !== "paid" && !retry))
+      return { error: "Only paid orders waiting for review can be decided." };
+    const now = Date.now();
+    if (approve) {
+      this.sql.exec(
+        "UPDATE orders SET status='approved',approved=?,expires=? WHERE id=?",
+        now,
+        now + promoDays * day,
+        id,
+      );
+      this.update(now);
+      return {};
+    }
+    if (order.kind === "save") {
+      this.sql.exec("UPDATE orders SET status='hidden' WHERE id=?", id);
+      return {};
+    }
+    this.sql.exec("UPDATE orders SET status='rejecting' WHERE id=?", id);
+    return { refund: order.payment! };
   }
   viewers(exclude?: WebSocket) {
     return new Set(
@@ -168,6 +457,8 @@ export class ButtonRoom extends DurableObject<Env> {
       top: this.sql
         .exec("SELECT * FROM countries ORDER BY resets DESC,country")
         .toArray(),
+      sponsors: this.sponsors(now),
+      shop: paymentsReady(this.env),
       history: Array.from(
         { length: 15 },
         (_, i) => buckets.get(minute - 14 + i) ?? 0,

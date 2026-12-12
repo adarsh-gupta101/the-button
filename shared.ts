@@ -42,7 +42,69 @@ export type Snapshot = {
     country: string;
   };
   breaking: Breaking | null;
+  sponsors: Sponsor[];
+  // Whether Dodo Payments is configured.
+  shop: boolean;
 };
+
+// Paid promotions. Amounts are in US cents.
+export const minPrice = 500;
+export const maxPrice = 100000;
+export const hourPrice = 500;
+export const maxSaveHours = 3;
+export const promoDays = 7;
+export type Kind = "sponsor" | "save";
+export type Sponsor = {
+  id: string;
+  kind: Kind;
+  title: string;
+  url: string;
+  description: string;
+  amount: number;
+  // Milliseconds a paid save added to the clock.
+  added: number;
+  expires: number;
+};
+export type OrderInput = Pick<
+  Sponsor,
+  "kind" | "title" | "url" | "description" | "amount"
+>;
+export function saveHours(amount: number) {
+  return Math.min(maxSaveHours, Math.floor(amount / hourPrice));
+}
+export function dollars(cents: number) {
+  return "$" + (cents / 100).toFixed(cents % 100 ? 2 : 0);
+}
+const clean = (value: unknown) =>
+  typeof value === "string"
+    ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()
+    : "";
+// Returns the cleaned order, or a message saying what is wrong.
+export function checkOrder(input: unknown): OrderInput | string {
+  const raw = (input ?? {}) as Record<string, unknown>;
+  const kind = raw.kind;
+  if (kind !== "sponsor" && kind !== "save") return "Choose what to buy.";
+  const title = clean(raw.title);
+  const description = clean(raw.description);
+  const url = clean(raw.url);
+  const amount = Number(raw.amount);
+  if (!title || title.length > 60) return "Title must be 1 to 60 characters.";
+  if (description.length > 140)
+    return "Description must be 140 characters or fewer.";
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "Enter a full link starting with https://";
+  }
+  if (!["http:", "https:"].includes(parsed.protocol) || url.length > 200)
+    return "Enter a full link starting with https://";
+  if (!Number.isInteger(amount) || amount < minPrice || amount > maxPrice)
+    return (
+      "Amount must be between " + dollars(minPrice) + " and " + dollars(maxPrice) + "."
+    );
+  return { kind, title, url: parsed.href, description, amount };
+}
 export function clock(seconds: number) {
   return [
     Math.floor(seconds / 3600),

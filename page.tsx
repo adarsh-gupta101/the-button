@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { bonus, clock, day, forecast, type Snapshot } from "./shared";
+import { Sponsors } from "./Sponsors";
 import {
   World,
   Hall,
@@ -70,6 +71,14 @@ export default function Home() {
     } catch {}
   }
 
+  // Returning from Dodo checkout.
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("order")) return;
+    history.replaceState(null, "", location.pathname);
+    setMessage("Thanks! Your listing appears once it's approved.");
+    clear.current = window.setTimeout(() => setMessage(""), 8000);
+  }, []);
   function send(message: string) {
     if (socket.current?.readyState === WebSocket.OPEN)
       socket.current.send(message);
@@ -113,6 +122,13 @@ export default function Home() {
             personal: msg.personal ?? old?.personal,
           }));
           setOffline(false);
+        } else if (msg.type === "boost") {
+          announce(
+            "A sponsor just bought " +
+              msg.hours +
+              (msg.hours === 1 ? " hour" : " hours") +
+              " of time!",
+          );
         } else if (msg.type === "watch") {
           setState((old) => (old ? { ...old, watching: msg.watching } : old));
         } else if (msg.type === "reaction") {
@@ -313,6 +329,16 @@ export default function Home() {
       </section>
       {state && (
         <>
+          {(state.shop || state.sponsors.length > 0) && (
+            <div className="insights single">
+              <Sponsors
+                sponsors={state.sponsors}
+                time={time}
+                ended={ended}
+                shop={state.shop}
+              />
+            </div>
+          )}
           <section className="panel probability">
             <div>
               <h2>At this pace, zero arrives in</h2>

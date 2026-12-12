@@ -18,6 +18,18 @@ The first visit starts the countdown, including your own smoke test. Keep the Wo
 
 Change `GAME` in wrangler.jsonc (for example from `global` to `launch`) and deploy. The site then serves a new, empty game, and the first visit starts its clock. The previous game's data is kept but not shown; switch the name back to restore it. Don't change the Worker name, binding or class name to reset: change `GAME`.
 
+## Sponsors and paid time (Dodo Payments)
+
+Visitors can pay to put a title, link and short description on the Sponsors board, ranked by amount, or buy time: $5 per hour, up to 3 hours per purchase, never past 24:00:00. Bought time is added as soon as the payment clears. Every listing waits for approval at `/#admin` and then shows for 7 days. Rejecting a sponsor spot refunds it automatically; rejecting bought time hides the listing and keeps the time. A save paid after the clock hit zero is refunded automatically. The board stays hidden until payments are configured.
+
+1. In the Dodo Payments dashboard (start in test mode), create two **one-time** products in **USD** with **Pay What You Want** on and a **$5 minimum**: one for sponsor spots, one for buying time. Put their product IDs in `DODO_SPONSOR_PRODUCT` and `DODO_SAVE_PRODUCT` in wrangler.jsonc.
+2. Create an API key. Add a webhook endpoint for `https://<your-site>/api/dodo/webhook` with the `payment.succeeded` event and copy its signing secret (`whsec_…`).
+3. Set three secrets on the Worker, either in Cloudflare (Worker → Settings → Variables and Secrets, type Secret) or with `npx wrangler secret put NAME`: `DODO_API_KEY`, `DODO_WEBHOOK_SECRET`, and `ADMIN_TOKEN` (a long random password for `/#admin`).
+4. Deploy, buy a spot with a Dodo test card, approve it at `/#admin`.
+5. To take real money: complete Dodo's business verification, create the same products, key and webhook in live mode, set `DODO_MODE` to `live`, update the product IDs and the two Dodo secrets.
+
+The server never trusts the webhook body: after checking the signature it fetches the payment from Dodo and matches it to the checkout it created. Webhook retries are harmless. Orders live in the current `GAME`, so changing `GAME` also starts a fresh sponsor board.
+
 ## Local development
 
 Use Node.js 24. Run `npm ci` then `npm run dev`. Open the printed local URL in two different browser profiles. Rebuild after frontend edits. Local country metadata may differ from production. Use `npm test` to build, run the Wrangler deployment dry run, and exercise WebSockets, presence, voting, the event archive, names, the time bonus and the forecast in isolated storage. Manual deployment after `npx wrangler login` is available via `npm run deploy`.
