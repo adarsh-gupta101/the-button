@@ -236,6 +236,178 @@ h1 span + span:before {
   transform: translateY(-0.12em);
   margin: 0 0.13em 0 0.18em;
 }
+.buy-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.buy-time svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Time added: the number floats up and fades */
+.readout {
+  position: relative;
+}
+.pop {
+  position: absolute;
+  top: 0;
+  right: 50%;
+  transform: translateX(calc(50% + clamp(150px, 24vw, 330px)));
+  z-index: 3;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: clamp(16px, 2vw, 22px);
+  font-weight: 700;
+  pointer-events: none;
+  animation: pop 1.4s ease-out forwards;
+}
+@keyframes pop {
+  0% {
+    opacity: 0;
+    translate: 0 30px;
+    scale: 0.7;
+  }
+  15% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1.1;
+  }
+  30% {
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -40px;
+  }
+}
+@media (max-width: 640px) {
+  .pop {
+    transform: translateX(50%);
+    top: -30px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation-duration: 0.01s;
+  }
+}
+
+/* Countdown style switch and analog dial */
+.faces {
+  display: flex;
+  width: fit-content;
+  margin: 14px auto 0;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+.faces button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.faces button svg {
+  width: 14px;
+  height: 14px;
+}
+.faces button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.dial {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 18px auto 0;
+}
+.dial svg {
+  width: clamp(220px, 28vw, 300px);
+  height: auto;
+  overflow: visible;
+}
+.dial .face {
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 2;
+  filter: drop-shadow(0 6px 18px rgb(0 0 0 / 0.08));
+}
+.dial .left {
+  fill: var(--accent);
+  opacity: 0.14;
+}
+.dial .tick {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+.dial .tick.major {
+  stroke: var(--muted);
+  stroke-width: 1.6;
+}
+.dial .tick.big {
+  stroke: var(--text);
+  stroke-width: 3;
+}
+.dial .number {
+  fill: var(--soft);
+  font-size: 13px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.dial .hand {
+  stroke-linecap: round;
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+}
+.dial .hour {
+  stroke: var(--text);
+  stroke-width: 6;
+}
+.dial .minute {
+  stroke: var(--text);
+  stroke-width: 3.5;
+}
+.dial .second {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+}
+.dial .pin {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.dial span {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+}
 .stage {
   height: clamp(290px, 38vh, 400px);
   display: grid;

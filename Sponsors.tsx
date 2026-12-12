@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Megaphone, Clock3, X, ExternalLink } from "lucide-react";
 import {
   checkOrder,
@@ -218,6 +218,13 @@ export function Sponsors({
     setKind(next);
     dialog.current?.showModal();
   }
+  // The game asks for this when someone presses during their cooldown.
+  useEffect(() => {
+    if (!shop || ended) return;
+    const buy = () => open("save");
+    window.addEventListener("buy-time", buy);
+    return () => window.removeEventListener("buy-time", buy);
+  }, [shop, ended]);
   function close() {
     dialog.current?.close();
     setKind(null);

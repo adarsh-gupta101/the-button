@@ -15,10 +15,12 @@ import {
   Check,
   Sun,
   Moon,
+  Clock3,
 } from "lucide-react";
 
 import { bonus, clock, cooldown, day, forecast, type Snapshot } from "./shared";
 import { Sponsors } from "./Sponsors";
+import { Dial } from "./Dial";
 import {
   World,
   Hall,
@@ -45,12 +47,27 @@ export default function Home() {
   const [copied, setCopied] = useState(false);
   // When this browser may press again (server time).
   const [readyAt, setReadyAt] = useState(0);
-  // 0 → 1 while the clock rolls down from 24 hours to the real time on load.
-  const [roll, setRoll] = useState(0);
+  // Set when someone presses during their cooldown.
+  const [nag, setNag] = useState(false);
+  // The shown time glides to the real one: down from 24 hours on load, and up
+  // when presses add time.
+  const tween = useRef({ from: day, start: 0, duration: 0 });
+  const shownRef = useRef(day);
+  const [, setFrame] = useState(0);
+  // Floating "+10s" when time is added.
+  const [pop, setPop] = useState({ key: 0, text: "" });
   // Light by default; index.html applies the saved choice before first paint.
   const [theme, setTheme] = useState(
     () => document.documentElement.dataset.theme || "light",
   );
+  // Digital or analog countdown, remembered per browser.
+  const [face, setFace] = useState(() =>
+    localStorage.getItem("button-face") === "clock" ? "clock" : "digital",
+  );
+  function chooseFace(next: "digital" | "clock") {
+    localStorage.setItem("button-face", next);
+    setFace(next);
+  }
   function toggleTheme() {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
@@ -101,6 +118,11 @@ export default function Home() {
   }
   function press() {
     if (socket.current?.readyState !== WebSocket.OPEN) return;
+    // Still cooling down: say how long, and offer to buy time instead.
+    if (wait > 0) {
+      setNag(true);
+      return;
+    }
     setBusy(true);
     if (sound) clickSound();
     send("press");
@@ -167,7 +189,10 @@ export default function Home() {
           announce("You added " + bonus / 1000 + " seconds.");
         } else if (msg.type === "skip") {
           setBusy(false);
-          if (msg.wait) setReadyAt(Date.now() + offset.current + msg.wait);
+          if (msg.wait) {
+            setReadyAt(Date.now() + offset.current + msg.wait);
+            setNag(true);
+          }
         }
       };
       ws.onclose = () => {
@@ -206,30 +231,67 @@ export default function Home() {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
-  const ready = !!state;
-  useEffect(() => {
-    if (!ready) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setRoll(1);
-      return;
+  const deadline = state?.deadline;
+  const lastDeadline = useRef<number>();
+  const added = useRef(0);
+  // Start the glide in the same render the new deadline arrives, from what was
+  // on screen just before it.
+  if (deadline !== undefined && deadline !== lastDeadline.current) {
+    const before = lastDeadline.current;
+    lastDeadline.current = deadline;
+    added.current = before === undefined ? 0 : deadline - before;
+    if (before === undefined || added.current >= 1000) {
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      tween.current = {
+        from: shownRef.current,
+        start: performance.now(),
+        duration: reduced ? 0 : before === undefined ? 2200 : 1100,
+      };
     }
-    const begin = performance.now();
+  }
+  useEffect(() => {
+    if (deadline === undefined) return;
+    const gain = added.current;
+    if (gain >= 1000)
+      setPop((old) => ({
+        key: old.key + 1,
+        text:
+          "+" +
+          (gain >= 3600000
+            ? Math.round(gain / 360000) / 10 + "h"
+            : gain >= 60000
+              ? Math.round(gain / 60000) + "m"
+              : Math.round(gain / 1000) + "s"),
+      }));
     let frame = 0;
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - begin) / 1600);
-      setRoll(progress);
-      if (progress < 1) frame = requestAnimationFrame(step);
+    const step = () => {
+      setFrame((n) => n + 1);
+      if (performance.now() - tween.current.start < tween.current.duration)
+        frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [ready]);
+  }, [deadline]);
   const remaining = state
     ? Math.max(0, Math.min(day, state.deadline - time))
     : day;
-  // Roll down from 24 hours instead of flashing it and jumping.
+  const { from, start, duration } = tween.current;
+  const progress =
+    state && duration
+      ? Math.min(1, (performance.now() - start) / duration)
+      : state
+        ? 1
+        : 0;
+  // Ease out; time added counts up more evenly so each second is visible.
+  const ease =
+    duration > 1500 ? 1 - (1 - progress) ** 3 : 1 - (1 - progress) ** 1.6;
   const shown =
-    roll >= 1 ? remaining : day - (day - remaining) * (1 - (1 - roll) ** 3);
+    progress >= 1 ? remaining : from + (remaining - from) * ease;
+  shownRef.current = shown;
   const wait = Math.max(0, Math.ceil((readyAt - time) / 1000));
+  useEffect(() => {
+    if (wait === 0) setNag(false);
+  }, [wait]);
   const silence = state ? Math.max(0, time - state.started) : 0;
   const lowest = Math.min(state?.lowest ?? day, remaining);
   const ended = !!state && remaining === 0;
@@ -304,17 +366,42 @@ export default function Home() {
               ? state.watching.toLocaleString("en-US") + " watching now"
               : "Connecting…"}
         </div>
-        <h1 aria-label={digits.join(":")} role="timer">
-          {digits.map((digit, index) => (
-            <span key={index}>{digit}</span>
-          ))}
-        </h1>
+        <div className="faces" role="group" aria-label="Countdown style">
+          <button
+            aria-pressed={face === "digital"}
+            onClick={() => chooseFace("digital")}
+          >
+            <Timer /> Digital
+          </button>
+          <button
+            aria-pressed={face === "clock"}
+            onClick={() => chooseFace("clock")}
+          >
+            <Clock3 /> Clock
+          </button>
+        </div>
+        <div className="readout">
+          {pop.key > 0 && (
+            <b className="pop" key={pop.key} aria-hidden="true">
+              {pop.text}
+            </b>
+          )}
+        {face === "clock" ? (
+          <Dial remaining={shown} />
+        ) : (
+          <h1 aria-label={digits.join(":")} role="timer">
+            {digits.map((digit, index) => (
+              <span key={index}>{digit}</span>
+            ))}
+          </h1>
+        )}
+        </div>
         <div className="stage">
           <div className="radar" />
           <button
             className="base"
             aria-label={"Add " + bonus / 1000 + " seconds to the global timer"}
-            disabled={!state || busy || ended || offline || wait > 0}
+            disabled={!state || busy || ended || offline}
             onClick={press}
           >
             <span className="rim">
@@ -329,13 +416,26 @@ export default function Home() {
           <b>
             {ended
               ? "The clock hit zero."
-              : message ||
-                (wait > 0
-                  ? "You can press again in " + wait + "s."
-                  : "Every press adds " +
+              : nag && wait > 0
+                ? "One press every " +
+                  cooldown / 1000 +
+                  " seconds. Wait " +
+                  wait +
+                  "s" +
+                  (state?.shop ? ", or buy more time." : ".")
+                : message ||
+                  "Every press adds " +
                     bonus / 1000 +
-                    " seconds. The clock holds 24 hours at most.")}
+                    " seconds. The clock holds 24 hours at most."}
           </b>
+          {nag && wait > 0 && state?.shop && !ended && (
+            <button
+              className="buy-time"
+              onClick={() => window.dispatchEvent(new Event("buy-time"))}
+            >
+              <Clock3 /> Buy an hour
+            </button>
+          )}
           <p>
             {ended
               ? "The internet stopped pressing in time."
