@@ -21,6 +21,7 @@ import {
   verifyWebhook,
   type PayEnv,
 } from "./payments";
+import { logo } from "./logos";
 
 // Cloudflare's rate limiting binding. Limits are set in wrangler.jsonc and are
 // counted per Cloudflare location, so they stop floods rather than enforce exact caps.
@@ -55,7 +56,8 @@ async function readBody(req: Request, limit: number) {
 export default {
   async fetch(req: Request, env: Env) {
     const url = new URL(req.url);
-    if (!routes.includes(url.pathname))
+    const logoId = /^\/api\/logo\/([0-9a-f-]{36})$/.exec(url.pathname)?.[1];
+    if (!routes.includes(url.pathname) && !logoId)
       return new Response(null, { status: 404 });
     const room = env.ROOM.getByName(env.GAME || "global");
     // Dodo's servers call this; its signature check replaces the rate limit.
@@ -67,6 +69,12 @@ export default {
         headers: { "Retry-After": "60" },
       });
     if (url.pathname === "/api/history") return room.fetch(req);
+    if (logoId) {
+      // Only listings that are paid or live have a logo, so this can't be used
+      // to fetch arbitrary sites.
+      const site = await room.logoSite(logoId);
+      return site ? logo(site) : new Response(null, { status: 404 });
+    }
     if (url.pathname === "/api/checkout") return checkout(req, env, room, url);
     if (url.pathname.startsWith("/api/admin/")) return admin(req, env, room);
     if (
@@ -446,6 +454,15 @@ export class ButtonRoom extends DurableObject<Env> {
   }
   markRefunded(id: string) {
     this.sql.exec("UPDATE orders SET status='refunded' WHERE id=?", id);
+  }
+  logoSite(id: string) {
+    const row = this.sql
+      .exec<{ url: string }>(
+        "SELECT url FROM orders WHERE id=? AND status IN ('paid','approved')",
+        id,
+      )
+      .toArray()[0];
+    return row?.url ?? null;
   }
   listOrders() {
     return this.sql

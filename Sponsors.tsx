@@ -12,6 +12,27 @@ import {
   type Sponsor,
 } from "./shared";
 
+// The sponsor's own site icon, or the first letter of the title if it has none.
+export function Logo({ id, title }: { id: string; title: string }) {
+  const [failed, setFailed] = useState(false);
+  const letter = (title.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
+  return failed ? (
+    <span className="logo letter" aria-hidden="true">
+      {letter}
+    </span>
+  ) : (
+    <img
+      className="logo"
+      src={"/api/logo/" + id}
+      alt=""
+      width={36}
+      height={36}
+      loading="lazy"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
   const [form, setForm] = useState({
     kind,
@@ -67,7 +88,7 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
       </div>
       <p>
         {form.kind === "sponsor"
-          ? "Your link on the sponsor board for " +
+          ? "Your link and your site's logo on the sponsor board for " +
             promoDays +
             " days after approval. Ranked by amount paid; on a tie, whoever paid first ranks higher."
           : dollars(hourPrice) +
@@ -204,6 +225,7 @@ export function Sponsors({
       {live.map((s, i) => (
         <div className="row" key={s.id}>
           <em>{i + 1}</em>
+          <Logo id={s.id} title={s.title} />
           <div>
             <a
               href={s.url}
@@ -216,7 +238,10 @@ export function Sponsors({
           </div>
           {s.kind === "save" && s.added > 0 && (
             <span className="badge" title="Time this sponsor added to the clock">
-              +{Math.max(1, Math.round(s.added / 60000))}m
+              +
+              {s.added >= 3600000
+                ? Math.round(s.added / 360000) / 10 + "h"
+                : Math.max(1, Math.round(s.added / 60000)) + "m"}
             </span>
           )}
           <b>{dollars(s.amount)}</b>

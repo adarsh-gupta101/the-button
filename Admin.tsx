@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { dollars } from "./shared";
+import { Logo } from "./Sponsors";
 
 type Order = {
   id: string;
@@ -114,6 +115,7 @@ export default function Admin() {
       {orders?.map((o) => (
         <section className="panel" key={o.id}>
           <h2>
+            <Logo id={o.id} title={o.title} />
             {o.title}
             <small>
               {o.kind === "save" ? "Bought time" : "Sponsor spot"} · paid{" "}

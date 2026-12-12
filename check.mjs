@@ -4,8 +4,25 @@ import { createHmac, randomBytes } from "node:crypto";
 // A stand-in for Dodo Payments' API.
 const signingKey = randomBytes(24);
 const dodo = { checkouts: [], refunds: [], payments: new Map() };
+// Stand-ins for sponsors' websites, for logo fetching.
+const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3]);
+let siteFetches = 0;
+function fakeSite(u) {
+  siteFetches++;
+  if (u.hostname === "acme.example" && u.pathname === "/")
+    return new Response(
+      '<html><head><link rel="icon" href="/small.png" sizes="16x16"><link rel="apple-touch-icon" href="/big.png"></head></html>',
+      { headers: { "Content-Type": "text/html; charset=utf-8" } },
+    );
+  if (u.hostname === "acme.example" && u.pathname === "/big.png")
+    return new Response(png, { headers: { "Content-Type": "image/png" } });
+  if (u.hostname === "noicon.example" && u.pathname === "/")
+    return new Response("<html></html>", { headers: { "Content-Type": "text/html" } });
+  return new Response("not found", { status: 404 });
+}
 async function fakeDodo(req) {
   const u = new URL(req.url);
+  if (u.hostname.endsWith(".example")) return fakeSite(u);
   if (
     u.origin !== "https://test.dodopayments.com" ||
     req.headers.get("authorization") !== "Bearer dodo_test_key"
@@ -336,6 +353,23 @@ try {
   assert.equal(orders.find((o) => o.title === "Rupee Half").paid_amount, 1000);
   // A notice for a checkout this site never started is acknowledged and ignored.
   assert.equal((await pay("pay_x", "cks_unknown", 500)).status, 200);
+  // Logos come from the sponsor's own site, best icon first, and are cached.
+  const acme = orders.find((o) => o.title === "Acme Rockets");
+  const logo = await call("/api/logo/" + acme.id);
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers.get("content-type"), "image/png");
+  assert.match(logo.headers.get("content-security-policy"), /sandbox/);
+  assert.deepEqual(new Uint8Array(await logo.arrayBuffer()), png);
+  const fetched = siteFetches;
+  assert.equal((await call("/api/logo/" + acme.id)).status, 200);
+  assert.equal(siteFetches, fetched, "second logo request is served from cache");
+  assert.equal((await call("/api/logo/00000000-0000-0000-0000-000000000000")).status, 404);
+  assert.equal((await call("/api/logo/not-an-id")).status, 404);
+  await buy({ ...sponsor, title: "No Icon", url: "https://noicon.example/" });
+  await pay("pay_10", "cks_10", 500);
+  orders = await (await admin("/api/admin/orders")).json();
+  const noIcon = await call("/api/logo/" + orders.find((o) => o.title === "No Icon").id);
+  assert.equal(noIcon.status, 404);
   viewer.ws.close();
   console.log(
     "Passed live sync, presence, voting, country detection, time bonus, rate limits, payments, moderation and 83 archived presses.",
