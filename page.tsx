@@ -21,6 +21,7 @@ import {
 import { bonus, clock, cooldown, day, forecast, type Snapshot } from "./shared";
 import { Sponsors } from "./Sponsors";
 import { Dial } from "./Dial";
+import { forgetPass, getPass, savedPass } from "./captcha";
 import {
   World,
   Hall,
@@ -75,6 +76,25 @@ export default function Home() {
     setTheme(next);
   }
   const dialog = useRef<HTMLDialogElement>(null);
+  // Turnstile human check, on when the server sends a site key.
+  const siteKey = useRef<string>();
+  const humanBox = useRef<HTMLDivElement>(null);
+  // The server accepted our pass on this connection.
+  const verified = useRef(false);
+  // Press again once the server accepts the pass.
+  const wantPress = useRef(false);
+  const retries = useRef(0);
+  function proveHuman() {
+    if (!siteKey.current || !humanBox.current) return;
+    getPass(siteKey.current, visitorId(), humanBox.current)
+      .then((pass) => send("human:" + pass))
+      .catch((error: Error) => {
+        if (!wantPress.current) return;
+        wantPress.current = false;
+        setBusy(false);
+        announce(error.message || "Couldn't confirm you're human. Try again.");
+      });
+  }
   const offset = useRef(0);
   const socket = useRef<WebSocket | null>(null);
   const previous = useRef(-1);
@@ -150,6 +170,17 @@ export default function Home() {
         if (msg.type === "state" || msg.type === "init") {
           const next: Snapshot = msg.state;
           attempts = 0;
+          if (msg.type === "init") {
+            siteKey.current = msg.human;
+            verified.current = false;
+            if (msg.human) {
+              // Reuse this session's pass, or get one now so the first press
+              // doesn't wait.
+              const saved = savedPass();
+              if (saved) send("human:" + saved);
+              else proveHuman();
+            }
+          }
           const added = next.clicks - previous.current;
           if (msg.type === "state" && previous.current >= 0 && added > 0)
             announce(
@@ -187,6 +218,34 @@ export default function Home() {
           setReadyAt(Date.now() + offset.current + cooldown);
           setState((old) => (old ? { ...old, personal: msg.personal } : old));
           announce("You added " + bonus / 1000 + " seconds.");
+        } else if (msg.type === "verify") {
+          wantPress.current = true;
+          setMessage("Checking you're human…");
+          const saved = savedPass();
+          if (saved && !verified.current) send("human:" + saved);
+          else {
+            forgetPass();
+            proveHuman();
+          }
+        } else if (msg.type === "human") {
+          if (msg.ok) {
+            verified.current = true;
+            retries.current = 0;
+            if (wantPress.current) {
+              wantPress.current = false;
+              setMessage("");
+              send("press");
+            }
+          } else {
+            verified.current = false;
+            forgetPass();
+            if (retries.current++ < 2) proveHuman();
+            else if (wantPress.current) {
+              wantPress.current = false;
+              setBusy(false);
+              announce("Couldn't confirm you're human. Refresh and try again.");
+            }
+          }
         } else if (msg.type === "skip") {
           setBusy(false);
           if (msg.wait) {
@@ -428,6 +487,7 @@ export default function Home() {
                     bonus / 1000 +
                     " seconds. The clock holds 24 hours at most."}
           </b>
+          <div className="human-box" ref={humanBox} />
           {nag && wait > 0 && state?.shop && !ended && (
             <button
               className="buy-time"

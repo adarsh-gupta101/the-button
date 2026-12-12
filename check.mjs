@@ -20,8 +20,18 @@ function fakeSite(u) {
     return new Response("<html></html>", { headers: { "Content-Type": "text/html" } });
   return new Response("not found", { status: 404 });
 }
+// A stand-in for Turnstile: the token "human" passes, anything else fails.
+const verified = [];
+async function fakeTurnstile(req) {
+  const form = await req.formData();
+  verified.push(form.get("response"));
+  return Response.json({
+    success: form.get("secret") === "ts_secret" && form.get("response") === "human",
+  });
+}
 async function fakeDodo(req) {
   const u = new URL(req.url);
+  if (u.hostname === "challenges.cloudflare.com") return fakeTurnstile(req);
   if (u.hostname.endsWith(".example")) return fakeSite(u);
   if (
     u.origin !== "https://test.dodopayments.com" ||
@@ -51,7 +61,7 @@ async function fakeDodo(req) {
   }
   return new Response(null, { status: 404 });
 }
-const mf = new Miniflare({
+let mf = new Miniflare({
   scriptPath: ".check/worker.js",
   modules: true,
   compatibilityDate: "2026-05-15",
@@ -385,6 +395,56 @@ try {
     "Passed live sync, presence, voting, country detection, time bonus, cooldown, batching, rate limits, payments, moderation and 83 archived presses.",
   );
   for (const s of [a, b, duplicate]) s.ws.close();
+  await mf.dispose();
+
+  // With Turnstile keys set, presses need a human pass.
+  mf = new Miniflare({
+    scriptPath: ".check/worker.js",
+    modules: true,
+    compatibilityDate: "2026-05-15",
+    durableObjects: { ROOM: { className: "ButtonRoom", useSQLite: true } },
+    ratelimits: {
+      VISITS: { simple: { limit: 30, period: 60 } },
+      PRESSES: { simple: { limit: 30, period: 60 } },
+    },
+    bindings: { GAME: "human", TURNSTILE_SITE_KEY: "ts_site", TURNSTILE_SECRET: "ts_secret" },
+    outboundService: fakeDodo,
+    cf: false,
+  });
+  const visitor = "ab".repeat(16);
+  const person = await join(visitor, "IN");
+  assert.equal(person.init.human, "ts_site");
+  person.ws.send("press");
+  await person.next("verify");
+  const ask = (body, origin = url) =>
+    mf.dispatchFetch(url + "/api/human", {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  assert.equal((await ask({ token: "human", id: visitor }, "https://evil.example")).status, 403);
+  assert.equal((await ask({ token: "robot", id: visitor })).status, 403);
+  assert.equal((await ask({ token: "human", id: "nope" })).status, 400);
+  const { pass } = await (await ask({ token: "human", id: visitor })).json();
+  assert.match(pass, /^\d{13}\.[\w-]{43}$/);
+  // A pass for someone else, or a tampered one, is refused.
+  const other = await join("cd".repeat(16), "IN");
+  other.ws.send("human:" + pass);
+  assert.equal((await other.next("human")).ok, false);
+  other.ws.send("press");
+  await other.next("verify");
+  person.ws.send("human:" + pass.slice(0, -1) + (pass.endsWith("A") ? "B" : "A"));
+  assert.equal((await person.next("human")).ok, false);
+  person.ws.send("human:" + pass);
+  assert.equal((await person.next("human")).ok, true);
+  person.ws.send("press");
+  assert.equal((await person.next("score")).personal.presses, 1);
+  // The pass also works on a new connection from the same browser.
+  const again = await join(visitor, "IN");
+  again.ws.send("human:" + pass);
+  assert.equal((await again.next("human")).ok, true);
+  for (const s of [person, other, again]) s.ws.close();
+  console.log("Passed the Turnstile human check.");
 } finally {
   await mf.dispose();
 }

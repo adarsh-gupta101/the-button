@@ -15,6 +15,13 @@ import {
   type Sponsor,
 } from "./shared";
 import {
+  checkPass,
+  humanReady,
+  issuePass,
+  siteverify,
+  type HumanEnv,
+} from "./verify";
+import {
   dodo,
   DodoError,
   paymentsReady,
@@ -27,7 +34,8 @@ import { logo } from "./logos";
 // Cloudflare's rate limiting binding. Limits are set in wrangler.jsonc and are
 // counted per Cloudflare location, so they stop floods rather than enforce exact caps.
 type Limiter = { limit(options: { key: string }): Promise<{ success: boolean }> };
-type Env = PayEnv & {
+type Env = PayEnv &
+  HumanEnv & {
   ROOM: DurableObjectNamespace<ButtonRoom>;
   // Which game the site serves. A new name starts a fresh, empty game.
   GAME: string;
@@ -40,6 +48,7 @@ const routes = [
   "/api/live",
   "/api/history",
   "/api/checkout",
+  "/api/human",
   "/api/dodo/webhook",
   "/api/admin/orders",
   "/api/admin/decide",
@@ -77,6 +86,7 @@ export default {
       return site ? logo(site) : new Response(null, { status: 404 });
     }
     if (url.pathname === "/api/checkout") return checkout(req, env, room, url);
+    if (url.pathname === "/api/human") return human(req, env, url, ip);
     if (url.pathname.startsWith("/api/admin/")) return admin(req, env, room);
     if (
       req.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
@@ -92,6 +102,29 @@ export default {
   },
 };
 type Room = ReturnType<Env["ROOM"]["getByName"]>;
+// Swaps a solved Turnstile challenge for a pass the game server accepts.
+async function human(req: Request, env: Env, url: URL, ip: string) {
+  if (req.method !== "POST" || req.headers.get("Origin") !== url.origin)
+    return json({ error: "Not allowed." }, 403);
+  if (!humanReady(env)) return json({ error: "Not needed." }, 404);
+  const body = await readBody(req, 4000);
+  let input: { token?: unknown; id?: unknown } = {};
+  try {
+    input = (body && JSON.parse(body)) || {};
+  } catch {}
+  const { token, id } = input;
+  if (
+    typeof token !== "string" ||
+    !token ||
+    token.length > 2048 ||
+    typeof id !== "string" ||
+    !/^[a-f0-9]{32}$/.test(id)
+  )
+    return json({ error: "Bad request." }, 400);
+  if (!(await siteverify(env.TURNSTILE_SECRET!, token, ip)))
+    return json({ error: "Couldn't confirm you're human. Try again." }, 403);
+  return json({ pass: await issuePass(env.TURNSTILE_SECRET!, id, Date.now()) });
+}
 async function checkout(req: Request, env: Env, room: Room, url: URL) {
   if (req.method !== "POST" || req.headers.get("Origin") !== url.origin)
     return json({ error: "Not allowed." }, 403);
@@ -266,7 +299,13 @@ async function admin(req: Request, env: Env, room: Room) {
     );
   return json({ ok: true });
 }
-type Session = { id: string; country: string; ip?: string };
+type Session = {
+  id: string;
+  country: string;
+  ip?: string;
+  // When this connection's human pass runs out.
+  human?: number;
+};
 type Order = OrderInput & {
   id: string;
   session: string;
@@ -628,7 +667,13 @@ export class ButtonRoom extends DurableObject<Env> {
     ws.serializeAttachment(session);
     const state = this.snapshot(now);
     ws.send(
-      JSON.stringify({ type: "init", state, personal: this.personal(session) }),
+      JSON.stringify({
+        type: "init",
+        state,
+        personal: this.personal(session),
+        // Present only when the human check is on.
+        human: humanReady(this.env) ? this.env.TURNSTILE_SITE_KEY : undefined,
+      }),
     );
     this.broadcast({ type: "watch", watching: state.watching }, ws);
     return new Response(null, {
@@ -641,6 +686,28 @@ export class ButtonRoom extends DurableObject<Env> {
     if (typeof message !== "string" || message.length > 90) return;
     const session = ws.deserializeAttachment() as Session;
     const { id, country } = session;
+    if (message.startsWith("human:")) {
+      if (!humanReady(this.env)) return;
+      const expires = await checkPass(
+        this.env.TURNSTILE_SECRET!,
+        id,
+        message.slice(6),
+        Date.now(),
+      );
+      session.human = expires || undefined;
+      ws.serializeAttachment(session);
+      ws.send(JSON.stringify({ type: "human", ok: !!expires }));
+      return;
+    }
+    // Presses need a valid human pass when the check is on.
+    if (
+      message === "press" &&
+      humanReady(this.env) &&
+      !((session.human ?? 0) > Date.now())
+    ) {
+      ws.send(JSON.stringify({ type: "verify" }));
+      return;
+    }
     // Other messages can run while this waits, so everything after it reads
     // fresh state and stays synchronous.
     if (

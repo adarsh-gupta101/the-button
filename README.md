@@ -32,6 +32,16 @@ Each listing shows its site's logo, fetched by the Worker from the sponsor's own
 
 The server never trusts the webhook body: after checking the signature it fetches the payment from Dodo and matches it to the checkout it created. Webhook retries are harmless. Orders live in the current `GAME`, so changing `GAME` also starts a fresh sponsor board.
 
+## Human check (Cloudflare Turnstile)
+
+Each browser can press once every 10 seconds. To stop one script from posing as many browsers, presses can require Cloudflare Turnstile, which is invisible for most people:
+
+1. In the Cloudflare dashboard, open **Turnstile**, add a widget for your hostname (Managed or Invisible mode) and copy its keys.
+2. Put the site key in `TURNSTILE_SITE_KEY` in `wrangler.jsonc`.
+3. Add the secret key as a Secret named `TURNSTILE_SECRET` (Worker → Settings → Variables and Secrets, or `npx wrangler secret put TURNSTILE_SECRET`).
+
+The check turns on once both are set. A solved check is good for 2 hours per browser.
+
 ## Local development
 
 Use Node.js 24. Run `npm ci` then `npm run dev`. Open the printed local URL in two different browser profiles. Rebuild after frontend edits. Local country metadata may differ from production. Use `npm test` to build, run the Wrangler deployment dry run, and exercise WebSockets, presence, voting, the event archive, names, the time bonus and the forecast in isolated storage. Manual deployment after `npx wrangler login` is available via `npm run deploy`.

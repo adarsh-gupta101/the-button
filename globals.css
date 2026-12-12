@@ -244,6 +244,13 @@ h1 span + span:before {
   transform: translateY(-0.12em);
   margin: 0 0.13em 0 0.18em;
 }
+.human-box {
+  display: flex;
+  justify-content: center;
+}
+.human-box:not(:empty) {
+  margin-top: 12px;
+}
 .buy-time {
   display: inline-flex;
   align-items: center;

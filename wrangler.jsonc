@@ -14,8 +14,11 @@
     "DODO_MODE": "live",
     "DODO_SPONSOR_PRODUCT": "pdt_0Nttu8yqV2HtCByFeAel4",
     "DODO_SAVE_PRODUCT": "pdt_0NttuGkYW824j1HExsN3X",
+    // Cloudflare Turnstile human check (public site key). The check turns on
+    // once this and the TURNSTILE_SECRET secret are both set.
+    "TURNSTILE_SITE_KEY": "",
     // Secrets are not kept here. Set them with `npx wrangler secret put NAME`:
-    // DODO_API_KEY, DODO_WEBHOOK_SECRET and ADMIN_TOKEN.
+    // DODO_API_KEY, DODO_WEBHOOK_SECRET, ADMIN_TOKEN and TURNSTILE_SECRET.
   },
   "durable_objects": {
     "bindings": [{ "name": "ROOM", "class_name": "ButtonRoom" }],
