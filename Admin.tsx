@@ -83,8 +83,10 @@ export default function Admin() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            sessionStorage.setItem("button-admin", draft);
-            setToken(draft);
+            // Spaces copied along with the password would make it fail.
+            const password = draft.trim();
+            sessionStorage.setItem("button-admin", password);
+            setToken(password);
           }}
         >
           <input

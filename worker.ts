@@ -274,9 +274,11 @@ async function refund(
   await room.markRefunded(order);
 }
 async function admin(req: Request, env: Env, room: Room) {
+  // Ignore spaces or a line break pasted in with the secret.
+  const password = env.ADMIN_TOKEN?.trim();
   if (
-    !env.ADMIN_TOKEN ||
-    !same(req.headers.get("Authorization") ?? "", "Bearer " + env.ADMIN_TOKEN)
+    !password ||
+    !same(req.headers.get("Authorization") ?? "", "Bearer " + password)
   )
     return json({ error: "Wrong password." }, 401);
   if (new URL(req.url).pathname === "/api/admin/orders")
