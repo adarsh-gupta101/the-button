@@ -4,6 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="/favicon.svg" />
+    <script>
+      // Light by default. Set before first paint so the page doesn't flash.
+      document.documentElement.dataset.theme =
+        localStorage.getItem("button-theme") === "dark" ? "dark" : "light";
+    </script>
     <title>The Button</title>
     <meta
       name="description"

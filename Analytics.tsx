@@ -59,7 +59,10 @@ export const World = memo(function World({ state }: { state: Snapshot }) {
         <Globe2 />
         Live world map
         <small>
-          {state.top.filter((row) => row.country !== "XX").length} countries
+          {(() => {
+            const n = state.top.filter((row) => row.country !== "XX").length;
+            return n + (n === 1 ? " country" : " countries");
+          })()}
         </small>
       </h2>
       <svg
@@ -79,16 +82,16 @@ export const World = memo(function World({ state }: { state: Snapshot }) {
               key={flash ? id + state.clicks : id}
               className={flash ? "flash" : ""}
               d={path}
-              fill={
-                count
-                  ? "rgb(" + Math.round(60 + 175 * intensity) + ",51,58)"
-                  : "#303039"
-              }
+              style={{
+                fill: count
+                  ? "rgba(229, 36, 27, " + intensity.toFixed(2) + ")"
+                  : "var(--map-empty)",
+              }}
               onMouseEnter={() => select(code)}
               onClick={() => select(code)}
             >
               <title>
-                {name} · {count} presses
+                {name} · {count} {count === 1 ? "press" : "presses"}
               </title>
             </path>
           );
@@ -98,7 +101,8 @@ export const World = memo(function World({ state }: { state: Snapshot }) {
         {current !== "XX" ? (
           <>
             {flag(current)}
-            {countryName(current)} · {counts.get(current) || 0} presses
+            {countryName(current)} · {counts.get(current) || 0}{" "}
+            {counts.get(current) === 1 ? "press" : "presses"}
           </>
         ) : (
           "Waiting for a mapped press"
@@ -311,7 +315,7 @@ export function Timeline({ state, time }: { state: Snapshot; time: number }) {
                   (before ? "" : "L1000 " + y(live))
                 }
                 fill="none"
-                stroke="#ff5048"
+                style={{ stroke: "var(--accent)" }}
                 strokeWidth="2"
                 vectorEffect="non-scaling-stroke"
               />
@@ -321,7 +325,8 @@ export function Timeline({ state, time }: { state: Snapshot; time: number }) {
                   x2={x(chosen.stamp)}
                   y1={0}
                   y2={160}
-                  stroke="white"
+                  stroke="currentColor"
+                  className="cursor"
                   strokeDasharray="4 4"
                 />
               )}

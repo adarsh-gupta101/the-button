@@ -13,6 +13,8 @@ import {
   X,
   Copy,
   Check,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 import { bonus, clock, day, forecast, type Snapshot } from "./shared";
@@ -41,6 +43,16 @@ export default function Home() {
   const [sound, setSound] = useState(true);
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
+  // Light by default; index.html applies the saved choice before first paint.
+  const [theme, setTheme] = useState(
+    () => document.documentElement.dataset.theme || "light",
+  );
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("button-theme", next);
+    setTheme(next);
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const offset = useRef(0);
   const socket = useRef<WebSocket | null>(null);
@@ -220,6 +232,17 @@ export default function Home() {
         </strong>
         <nav>
           <button
+            className="icon"
+            aria-label={
+              theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+            }
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+            onClick={toggleTheme}
+          >
+            {theme === "dark" ? <Sun /> : <Moon />}
+          </button>
+          <button
+            className="icon"
             aria-label={sound ? "Mute sound" : "Enable sound"}
             onClick={() => {
               if (!sound) clickSound();
@@ -447,7 +470,7 @@ export default function Home() {
         </section>
       </div>
       <div className="insights boards">
-        <section className="countries">
+        <section className="panel countries">
           <h2>
             <Timer />
             Recent presses<small>Time left</small>
@@ -466,7 +489,7 @@ export default function Home() {
             </div>
           ))}
         </section>
-        <section className="countries">
+        <section className="panel countries">
           <h2>
             <Globe2 />
             Top countries <small>Presses</small>
