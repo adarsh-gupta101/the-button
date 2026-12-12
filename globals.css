@@ -1742,7 +1742,7 @@ textarea {
   font-size: 14px;
 }
 
-/* Hand-drawn arrow pointing at the button until the first press. */
+/* Hand-drawn arrow pointing at the button. */
 .nudge {
   position: absolute;
   top: 2%;
@@ -1750,6 +1750,7 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  z-index: 2;
   color: var(--muted);
   pointer-events: none;
   animation: nudge 2.4s ease-in-out infinite;
@@ -1782,9 +1783,20 @@ textarea {
     animation: none;
   }
 }
+/* Phones: smaller, above the button's right edge. */
 @media (max-width: 760px) {
   .nudge {
-    display: none;
+    top: -14px;
+    left: calc(50% + 52px);
+  }
+  .nudge span {
+    margin-left: 4px;
+    font-size: 15px;
+  }
+  .nudge svg {
+    width: 72px;
+    height: 60px;
+    margin-top: 0;
   }
 }
 
