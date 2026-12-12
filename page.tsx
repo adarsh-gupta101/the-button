@@ -100,6 +100,26 @@ export default function Home() {
   const previous = useRef(-1);
   const audio = useRef<AudioContext | null>(null);
   const clear = useRef(0);
+  // Pop-up notes for time being added, newest last, a few at a time.
+  type Toast = {
+    id: number;
+    badge: string;
+    text: string;
+    who?: string;
+    country?: string;
+    mine?: boolean;
+  };
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastId = useRef(0);
+  const me = useRef("");
+  function toast(note: Omit<Toast, "id">) {
+    const id = ++toastId.current;
+    setToasts((old) => [...old.slice(-2), { ...note, id }]);
+    window.setTimeout(
+      () => setToasts((old) => old.filter((t) => t.id !== id)),
+      3500,
+    );
+  }
   function announce(text: string) {
     setMessage(text);
     window.clearTimeout(clear.current);
@@ -181,13 +201,23 @@ export default function Home() {
               else proveHuman();
             }
           }
+          if (msg.personal?.name) me.current = msg.personal.name;
           const added = next.clicks - previous.current;
-          if (msg.type === "state" && previous.current >= 0 && added > 0)
-            announce(
-              added === 1
-                ? next.player + " added " + bonus / 1000 + " seconds!"
-                : added + " presses just added time!",
-            );
+          // Our own press already got its note from the score message.
+          if (msg.type === "state" && previous.current >= 0 && added > 0) {
+            if (added > 1)
+              toast({
+                badge: "+" + (added * bonus) / 1000 + "s",
+                text: added + " people just added time",
+              });
+            else if (next.player !== me.current)
+              toast({
+                badge: "+" + bonus / 1000 + "s",
+                who: next.player,
+                country: next.country,
+                text: "added " + bonus / 1000 + " seconds",
+              });
+          }
           previous.current = next.clicks;
           offset.current = next.now - Date.now();
           setTime(next.now);
@@ -197,12 +227,14 @@ export default function Home() {
           }));
           setOffline(false);
         } else if (msg.type === "boost") {
-          announce(
-            "A sponsor just bought " +
+          toast({
+            badge: "+" + msg.hours + "h",
+            text:
+              "A sponsor just bought " +
               msg.hours +
               (msg.hours === 1 ? " hour" : " hours") +
               " of time!",
-          );
+          });
         } else if (msg.type === "watch") {
           setState((old) => (old ? { ...old, watching: msg.watching } : old));
         } else if (msg.type === "reaction") {
@@ -217,7 +249,12 @@ export default function Home() {
           setBusy(false);
           setReadyAt(Date.now() + offset.current + cooldown);
           setState((old) => (old ? { ...old, personal: msg.personal } : old));
-          announce("You added " + bonus / 1000 + " seconds.");
+          if (msg.personal?.name) me.current = msg.personal.name;
+          toast({
+            mine: true,
+            badge: "+" + bonus / 1000 + "s",
+            text: "You added " + bonus / 1000 + " seconds",
+          });
         } else if (msg.type === "verify") {
           wantPress.current = true;
           setMessage("Checking you're human…");
@@ -416,6 +453,17 @@ export default function Home() {
           </button>
         </nav>
       </header>
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div className={"toast" + (t.mine ? " mine" : "")} key={t.id}>
+            <b>{t.badge}</b>
+            <span>
+              {t.country && flag(t.country)} {t.who && <strong>{t.who}</strong>}{" "}
+              {t.text}
+            </span>
+          </div>
+        ))}
+      </div>
       <section className="game">
         <div className="watch">
           <i className={offline ? "lost" : ""} />
