@@ -21,6 +21,7 @@ import {
 import { bonus, clock, cooldown, day, forecast, type Snapshot } from "./shared";
 import { Sponsors } from "./Sponsors";
 import { Dial } from "./Dial";
+import { Celebrate } from "./Celebrate";
 import { forgetPass, getPass, savedPass } from "./captcha";
 import {
   World,
@@ -46,6 +47,8 @@ export default function Home() {
   const [sound, setSound] = useState(true);
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
+  // Back from checkout: what was bought and whether it went through.
+  const [paid, setPaid] = useState<{ kind: string; ok: boolean } | null>(null);
   // When this browser may press again (server time).
   const [readyAt, setReadyAt] = useState(0);
   // Set when someone presses during their cooldown.
@@ -170,8 +173,11 @@ export default function Home() {
     const params = new URLSearchParams(location.search);
     if (!params.has("order")) return;
     window.history.replaceState(null, "", location.pathname);
-    setMessage("Thanks! Your listing appears once it's approved.");
-    clear.current = window.setTimeout(() => setMessage(""), 8000);
+    setPaid({
+      kind: params.get("kind") ?? "sponsor",
+      // Dodo adds status=succeeded; anything else means it didn't go through.
+      ok: (params.get("status") ?? "succeeded") === "succeeded",
+    });
   }, []);
   function send(message: string) {
     if (socket.current?.readyState === WebSocket.OPEN)
@@ -474,6 +480,9 @@ export default function Home() {
           </button>
         </nav>
       </header>
+      {paid && (
+        <Celebrate kind={paid.kind} ok={paid.ok} onClose={() => setPaid(null)} />
+      )}
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (
           <div className={"toast" + (t.mine ? " mine" : "")} key={t.id}>
@@ -484,6 +493,24 @@ export default function Home() {
             </span>
           </div>
         ))}
+        {/* Pressed during the cooldown: a countdown, and time for sale. */}
+        {nag && wait > 0 && !ended && (
+          <div className="toast wait" role="status">
+            <b>{wait}s</b>
+            <span>
+              <strong>Wait {wait}s</strong> to press again. One press every{" "}
+              {cooldown / 1000} seconds.
+            </span>
+            {state?.shop && (
+              <button
+                className="buy-time"
+                onClick={() => window.dispatchEvent(new Event("buy-time"))}
+              >
+                <Clock3 /> Buy an hour
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <section className="game">
         <div className="watch">
@@ -547,27 +574,12 @@ export default function Home() {
           <b>
             {ended
               ? "The clock hit zero."
-              : nag && wait > 0
-                ? "One press every " +
-                  cooldown / 1000 +
-                  " seconds. Wait " +
-                  wait +
-                  "s" +
-                  (state?.shop ? ", or buy more time." : ".")
-                : message ||
+              : message ||
                   "Every press adds " +
                     bonus / 1000 +
                     " seconds. The clock holds 24 hours at most."}
           </b>
           <div className="human-box" ref={humanBox} />
-          {nag && wait > 0 && state?.shop && !ended && (
-            <button
-              className="buy-time"
-              onClick={() => window.dispatchEvent(new Event("buy-time"))}
-            >
-              <Clock3 /> Buy an hour
-            </button>
-          )}
           <p>
             {ended
               ? "The internet stopped pressing in time."

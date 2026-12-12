@@ -153,7 +153,7 @@ async function checkout(req: Request, env: Env, room: Room, url: URL) {
         amount: order.amount,
       },
     ],
-    return_url: url.origin + "/?order=" + id,
+    return_url: url.origin + "/?order=" + id + "&kind=" + order.kind,
     metadata: { order: id, kind: order.kind },
     // Codes come only from our form, so every order records its code.
     ...(order.code && { discount_codes: [order.code] }),
