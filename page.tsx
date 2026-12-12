@@ -86,7 +86,16 @@ export default function Home() {
   const retries = useRef(0);
   function proveHuman() {
     if (!siteKey.current || !humanBox.current) return;
-    getPass(siteKey.current, visitorId(), humanBox.current)
+    getPass(siteKey.current, visitorId(), humanBox.current, (shown) =>
+      // Cloudflare wants a tick: say so, or it looks stuck.
+      setMessage(
+        shown
+          ? "Tick the box below to confirm you're human."
+          : wantPress.current
+            ? "Checking you're human…"
+            : "",
+      ),
+    )
       .then((pass) => send("human:" + pass))
       .catch((error: Error) => {
         if (!wantPress.current) return;

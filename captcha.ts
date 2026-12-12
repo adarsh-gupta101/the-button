@@ -31,30 +31,62 @@ function load() {
 }
 
 const storageKey = "button-pass";
-// A pass saved this session that still has a few minutes left.
+// A saved pass (shared by this browser's tabs) with a few minutes left.
 export function savedPass() {
-  const pass = sessionStorage.getItem(storageKey) ?? "";
+  const pass = localStorage.getItem(storageKey) ?? "";
   return Number(pass.split(".")[0]) > Date.now() + 300000 ? pass : "";
 }
 
 let running: Promise<string> | null = null;
 // Runs the challenge in `box` and returns a pass. One at a time.
-export function getPass(siteKey: string, id: string, box: HTMLElement) {
+// `interactive` is told when Cloudflare shows its checkbox.
+export function getPass(
+  siteKey: string,
+  id: string,
+  box: HTMLElement,
+  interactive: (shown: boolean) => void = () => {},
+) {
   return (running ??= (async () => {
     try {
       const turnstile = await load();
       const token = await new Promise<string>((done, fail) => {
-        const widget = turnstile.render(box, {
+        let widget = "";
+        let waiting = false;
+        const finish = (error?: Error, value?: string) => {
+          clearTimeout(timer);
+          interactive(false);
+          setTimeout(() => widget && turnstile.remove(widget), 0);
+          if (error) fail(error);
+          else done(value!);
+        };
+        // Give up if the check stalls, unless the person is busy with the
+        // checkbox, which gets longer.
+        const limit = (ms: number) =>
+          setTimeout(
+            () =>
+              waiting
+                ? (timer = limit(45000))
+                : finish(Error("The human check is taking too long. Press again.")),
+            ms,
+          );
+        let timer = limit(15000);
+        widget = turnstile.render(box, {
           sitekey: siteKey,
           appearance: "interaction-only",
-          callback: (value: string) => {
-            done(value);
-            setTimeout(() => turnstile.remove(widget), 0);
-          },
+          callback: (value: string) => finish(undefined, value),
           "error-callback": () => {
-            fail(Error("Challenge failed"));
-            setTimeout(() => turnstile.remove(widget), 0);
+            finish(Error("Couldn't confirm you're human. Press again."));
             return true;
+          },
+          "unsupported-callback": () =>
+            finish(Error("This browser can't run the human check.")),
+          "before-interactive-callback": () => {
+            waiting = true;
+            interactive(true);
+          },
+          "after-interactive-callback": () => {
+            waiting = false;
+            interactive(false);
           },
           "expired-callback": () => turnstile.reset(widget),
         });
@@ -70,7 +102,7 @@ export function getPass(siteKey: string, id: string, box: HTMLElement) {
       };
       if (!res.ok || !data.pass)
         throw Error(data.error ?? "Couldn't confirm you're human.");
-      sessionStorage.setItem(storageKey, data.pass);
+      localStorage.setItem(storageKey, data.pass);
       return data.pass;
     } finally {
       running = null;
@@ -79,5 +111,5 @@ export function getPass(siteKey: string, id: string, box: HTMLElement) {
 }
 
 export function forgetPass() {
-  sessionStorage.removeItem(storageKey);
+  localStorage.removeItem(storageKey);
 }
