@@ -118,7 +118,7 @@ async function checkout(req: Request, env: Env, room: Room, url: URL) {
     feature_flags: { allow_discount_code: false },
   });
   } catch (error) {
-    console.error(error);
+    console.error("Checkout failed: " + String(error));
     if (
       order.code &&
       error instanceof DodoError &&
