@@ -115,7 +115,9 @@ async function checkout(req: Request, env: Env, room: Room, url: URL) {
     metadata: { order: id, kind: order.kind },
     // Codes come only from our form, so every order records its code.
     ...(order.code && { discount_codes: [order.code] }),
-    feature_flags: { allow_discount_code: false },
+    // Charge in dollars so amounts on the board compare fairly.
+    billing_currency: "USD",
+    feature_flags: { allow_discount_code: false, allow_currency_selection: false },
   });
   } catch (error) {
     console.error("Checkout failed: " + String(error));
@@ -146,18 +148,26 @@ async function checkout(req: Request, env: Env, room: Room, url: URL) {
   return json({ url: session.checkout_url });
 }
 async function webhook(req: Request, env: Env, room: Room) {
-  if (req.method !== "POST" || !paymentsReady(env))
+  if (req.method !== "POST" || !paymentsReady(env)) {
+    console.error("Webhook refused: payments are not configured.");
     return new Response(null, { status: 404 });
+  }
   const body = await readBody(req, 200000);
   if (
     !body ||
     !(await verifyWebhook(env.DODO_WEBHOOK_SECRET!, req.headers, body))
-  )
+  ) {
+    console.error(
+      "Webhook refused: bad signature. Check DODO_WEBHOOK_SECRET matches this endpoint's signing secret in Dodo.",
+    );
     return new Response(null, { status: 401 });
+  }
   const event = JSON.parse(body);
   const id = event?.data?.payment_id;
-  if (event?.type !== "payment.succeeded" || typeof id !== "string")
+  if (event?.type !== "payment.succeeded" || typeof id !== "string") {
+    console.log("Webhook ignored: event type " + event?.type);
     return json({ ignored: true });
+  }
   // Ask Dodo directly rather than trusting the event body.
   const payment = await dodo(
     env,
@@ -166,18 +176,48 @@ async function webhook(req: Request, env: Env, room: Room) {
   );
   if (
     payment.status !== "succeeded" ||
-    payment.currency !== "USD" ||
     typeof payment.checkout_session_id !== "string"
-  )
+  ) {
+    console.error(
+      "Webhook ignored: payment " + id + " has status " + payment.status +
+        " and checkout session " + payment.checkout_session_id,
+    );
     return json({ ignored: true });
+  }
+  const discounts: { type?: string; amount?: number }[] = Array.isArray(
+    payment.discounts,
+  )
+    ? payment.discounts
+    : [];
+  const discounted = discounts.length > 0 || !!payment.discount_id;
+  // Checkout is pinned to USD, but if a payment arrives in another currency its
+  // amount can't be compared in dollars. Dodo converted the dollar price we set,
+  // so estimate what was paid from that price and any percentage discounts.
+  let estimate: number | undefined;
+  if (payment.currency !== "USD") {
+    const factor = discounts.reduce(
+      (f, d) => (d.type === "percentage" ? f * (1 - Number(d.amount) / 10000) : f),
+      1,
+    );
+    estimate = factor;
+    console.log(
+      "Webhook: payment " + id + " was in " + payment.currency +
+        "; estimating the dollar amount paid.",
+    );
+  }
   const result = await room.markPaid(
     payment.checkout_session_id,
     payment.payment_id,
     Number(payment.total_amount),
     Number(payment.tax) || 0,
-    (Array.isArray(payment.discounts) && payment.discounts.length > 0) ||
-      !!payment.discount_id,
+    discounted,
+    estimate,
   );
+  if (result.unknown)
+    console.error(
+      "Webhook: no order for checkout session " + payment.checkout_session_id +
+        ". Was the checkout started on a different GAME or site?",
+    );
   if (result.refund) await refund(env, room, result.refund, id, result.reason);
   return json({ ok: true });
 }
@@ -348,17 +388,22 @@ export class ButtonRoom extends DurableObject<Env> {
     total: number,
     tax: number,
     discounted: boolean,
-  ): { refund?: string; reason: string } {
+    // For payments not in USD: the share of the chosen amount that was paid.
+    share?: number,
+  ): { refund?: string; reason: string; unknown?: boolean } {
     const order = this.sql
       .exec<Order>("SELECT * FROM orders WHERE session=?", session)
       .toArray()[0];
     const late = "The clock had already reached zero.";
-    if (!order) return { reason: "" };
+    if (!order) return { reason: "", unknown: true };
     if (order.status === "refund") return { refund: order.id, reason: late };
     if (order.status !== "open") return { reason: "" };
     const now = Date.now();
     // Paid before tax, never more than the amount chosen. A 100%-off code pays 0.
-    const paid = Math.max(0, Math.min(order.amount, total - tax));
+    const paid =
+      share === undefined
+        ? Math.max(0, Math.min(order.amount, total - tax))
+        : Math.max(0, Math.round(order.amount * share));
     if (order.kind !== "save") {
       this.sql.exec(
         "UPDATE orders SET status='paid',payment=?,paid=?,paid_amount=? WHERE id=?",

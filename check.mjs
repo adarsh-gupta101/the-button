@@ -185,11 +185,11 @@ try {
       headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }) },
       body: JSON.stringify(order),
     });
-  function pay(payment, session, total, key = signingKey, discounts = null, tax = 0) {
+  function pay(payment, session, total, key = signingKey, discounts = null, tax = 0, currency = "USD") {
     dodo.payments.set(payment, {
       payment_id: payment,
       status: "succeeded",
-      currency: "USD",
+      currency,
       total_amount: total,
       tax,
       checkout_session_id: session,
@@ -242,6 +242,8 @@ try {
   ]);
   assert.equal(dodo.checkouts[0].discount_codes, undefined);
   assert.equal(dodo.checkouts[0].feature_flags.allow_discount_code, false);
+  assert.equal(dodo.checkouts[0].feature_flags.allow_currency_selection, false);
+  assert.equal(dodo.checkouts[0].billing_currency, "USD");
   assert.equal((await pay("pay_1", "cks_1", 2000, randomBytes(24))).status, 401);
   assert.equal((await pay("pay_1", "cks_1", 2000)).status, 200);
   assert.equal((await pay("pay_1", "cks_1", 2000)).status, 200);
@@ -323,6 +325,17 @@ try {
       ["Freebie", 0],
     ],
   );
+  // A payment in another currency still counts, at the dollar amount chosen
+  // (less any percentage discount).
+  await buy({ ...sponsor, title: "Rupee Co", amount: 700 });
+  await pay("pay_8", "cks_8", 58100, signingKey, null, 0, "INR");
+  await buy({ ...sponsor, title: "Rupee Half", amount: 2000, code: "HALF50" });
+  await pay("pay_9", "cks_9", 83000, signingKey, [{ code: "HALF50", type: "percentage", amount: 5000 }], 0, "INR");
+  orders = await (await admin("/api/admin/orders")).json();
+  assert.equal(orders.find((o) => o.title === "Rupee Co").paid_amount, 700);
+  assert.equal(orders.find((o) => o.title === "Rupee Half").paid_amount, 1000);
+  // A notice for a checkout this site never started is acknowledged and ignored.
+  assert.equal((await pay("pay_x", "cks_unknown", 500)).status, 200);
   viewer.ws.close();
   console.log(
     "Passed live sync, presence, voting, country detection, time bonus, rate limits, payments, moderation and 83 archived presses.",
