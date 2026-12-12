@@ -13,8 +13,11 @@
   --accent-soft: #fdecea;
   --good: #16a34a;
   --dot: rgba(20, 20, 26, 0.12);
-  --timer-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 14px rgba(20, 20, 26, 0.08),
-    0 18px 40px rgba(20, 20, 26, 0.08);
+  --timer-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 10px rgba(20, 20, 26, 0.06);
+  --tile-bg: linear-gradient(180deg, #ffffff, #f6f6f3);
+  --tile-line: rgba(20, 20, 26, 0.06);
+  --tile-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(20, 20, 26, 0.06),
+    0 10px 24px rgba(20, 20, 26, 0.08), 0 24px 48px -12px rgba(20, 20, 26, 0.12);
   --glow: rgba(240, 35, 34, 0.12);
   --ring: rgba(224, 38, 29, 0.16);
   --map-empty: #e6e6e1;
@@ -40,8 +43,11 @@
   --accent-soft: #2a1514;
   --good: #44e59a;
   --dot: rgba(255, 255, 255, 0.13);
-  --timer-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 10px 30px rgba(0, 0, 0, 0.7),
-    0 0 60px rgba(255, 74, 64, 0.14);
+  --timer-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 0 40px rgba(255, 74, 64, 0.12);
+  --tile-bg: linear-gradient(180deg, #1a1a1d, #111113);
+  --tile-line: rgba(0, 0, 0, 0.55);
+  --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.5),
+    0 16px 40px rgba(0, 0, 0, 0.55);
   --glow: rgba(240, 35, 34, 0.25);
   --ring: rgba(250, 72, 72, 0.18);
   --map-empty: #2a2a30;
@@ -218,32 +224,69 @@ header strong {
   box-shadow: 0 0 8px orange;
 }
 h1 {
-  font-size: clamp(56px, 10vw, 136px);
+  font-size: clamp(44px, 8vw, 112px);
   line-height: 1;
-  margin: 26px 0 6px;
+  margin: 26px 0 18px;
   font-weight: 800;
   letter-spacing: -0.045em;
-  text-shadow: var(--timer-shadow);
   font-variant-numeric: tabular-nums;
   display: flex;
   justify-content: center;
-}
-h1 span {
-  display: flex;
   align-items: center;
 }
-h1 span + span:before {
+/* Each part of the time sits on its own tile. */
+h1 .unit {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.14em 0.2em 0.12em;
+  border-radius: 0.2em;
+  background: var(--tile-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--tile-shadow);
+}
+/* A soft line through the middle, like a flip clock. */
+h1 .unit:after {
   content: "";
-  width: 0.085em;
-  height: 0.085em;
-  background: var(--accent);
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 43%;
+  height: 1px;
+  background: var(--tile-line);
+}
+h1 .unit b {
+  position: relative;
+  z-index: 1;
+  min-width: 1.3em;
+  text-align: center;
+  font-weight: inherit;
+  text-shadow: var(--timer-shadow);
+}
+h1 .unit small {
+  margin-top: 0.22em;
+  font-size: max(11px, 0.1em);
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+h1 .sep {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2em;
+  margin: 0 0.12em;
+  transform: translateY(-0.1em);
+}
+h1 .sep:before,
+h1 .sep:after {
+  content: "";
+  width: 0.075em;
+  height: 0.075em;
   border-radius: 50%;
-  box-shadow:
-    0 0.28em var(--accent),
-    0 0 0.12em rgba(224, 38, 29, 0.35),
-    0 0.28em 0.12em rgba(224, 38, 29, 0.35);
-  transform: translateY(-0.12em);
-  margin: 0 0.13em 0 0.18em;
+  background: var(--accent);
+  box-shadow: 0 0 0.12em rgba(224, 38, 29, 0.45);
 }
 .human-box {
   display: flex;
@@ -1420,7 +1463,7 @@ textarea {
     font-size: 18px;
   }
   h1 {
-    font-size: 17vw;
+    font-size: 14vw;
   }
   .stage {
     height: 270px;

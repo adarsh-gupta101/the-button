@@ -548,7 +548,15 @@ export default function Home() {
         ) : (
           <h1 aria-label={digits.join(":")} role="timer">
             {digits.map((digit, index) => (
-              <span key={index}>{digit}</span>
+              <React.Fragment key={index}>
+                {index > 0 && <i className="sep" aria-hidden="true" />}
+                <span className="unit">
+                  <b>{digit}</b>
+                  <small aria-hidden="true">
+                    {["hours", "minutes", "seconds"][index]}
+                  </small>
+                </span>
+              </React.Fragment>
             ))}
           </h1>
         )}
