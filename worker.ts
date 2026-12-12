@@ -52,6 +52,7 @@ const routes = [
   "/api/dodo/webhook",
   "/api/admin/orders",
   "/api/admin/decide",
+  "/api/admin/clock",
 ];
 function json(data: unknown, status = 200) {
   return Response.json(data, {
@@ -284,10 +285,24 @@ async function admin(req: Request, env: Env, room: Room) {
   if (new URL(req.url).pathname === "/api/admin/orders")
     return json(await room.listOrders());
   if (req.method !== "POST") return json({ error: "Not allowed." }, 405);
-  let input: { id?: unknown; approve?: unknown } = {};
+  let input: { id?: unknown; approve?: unknown; seconds?: unknown } = {};
   try {
     input = JSON.parse((await readBody(req, 1000)) ?? "{}");
   } catch {}
+  // Sets the time left by hand. This also restarts a clock that hit zero.
+  if (new URL(req.url).pathname === "/api/admin/clock") {
+    const seconds = input.seconds;
+    if (
+      typeof seconds !== "number" ||
+      !Number.isInteger(seconds) ||
+      seconds < 1 ||
+      seconds > day / 1000
+    )
+      return json({ error: "Pick a time from 1 second to 24 hours." }, 400);
+    const result = await room.setClock(seconds * 1000);
+    if ("error" in result) return json(result, 409);
+    return json(result);
+  }
   if (typeof input.id !== "string") return json({ error: "Missing id." }, 400);
   const result = await room.decide(input.id, input.approve === true);
   if ("error" in result) return json(result, 409);
@@ -408,6 +423,14 @@ export class ButtonRoom extends DurableObject<Env> {
     if (this.started()) this.broadcast({ type: "state", state: this.snapshot(now) });
   }
   // The methods below are called by the Worker for payments and moderation.
+  setClock(left: number): { error: string } | { deadline: number } {
+    if (!this.started()) return { error: "The game hasn't started yet." };
+    const now = Date.now();
+    const deadline = now + Math.min(day, Math.max(1000, left));
+    this.sql.exec("UPDATE clock SET deadline=?", deadline);
+    this.update(now);
+    return { deadline };
+  }
   over() {
     return this.started() && this.clock().deadline <= Date.now();
   }

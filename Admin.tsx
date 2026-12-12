@@ -36,6 +36,8 @@ export default function Admin() {
   const [orders, setOrders] = useState<Order[]>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
+  const [time, setTime] = useState({ h: "24", m: "0", s: "0" });
+  const [note, setNote] = useState("");
   async function call(path: string, body?: unknown) {
     const r = await fetch(path, {
       method: body ? "POST" : "GET",
@@ -69,6 +71,26 @@ export default function Admin() {
     try {
       await call("/api/admin/decide", { id, approve });
       await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+    setBusy("");
+  }
+  async function setClock(e: React.FormEvent) {
+    e.preventDefault();
+    const seconds =
+      Number(time.h || 0) * 3600 + Number(time.m || 0) * 60 + Number(time.s || 0);
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400)
+      return setError("Pick a time from 1 second to 24 hours.");
+    const label = [time.h, time.m, time.s]
+      .map((n) => String(Number(n || 0)).padStart(2, "0"))
+      .join(":");
+    if (!confirm("Set the clock to " + label + " left for everyone?")) return;
+    setBusy("clock");
+    try {
+      await call("/api/admin/clock", { seconds });
+      setError("");
+      setNote("Clock set to " + label + " left at " + new Date().toLocaleTimeString() + ".");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -112,6 +134,31 @@ export default function Admin() {
         it in full. Rejecting a bought hour hides the listing; the time it added
         stays, so refund it in the Dodo dashboard if you want to.
       </p>
+      <section className="panel">
+        <h2>Set the clock</h2>
+        <p>
+          Sets the time left for everyone, right now. Up to 24 hours. If the
+          clock already hit zero, this starts it again.
+        </p>
+        <form className="clock-form" onSubmit={setClock}>
+          {(["h", "m", "s"] as const).map((unit) => (
+            <label key={unit}>
+              <input
+                type="number"
+                min={0}
+                max={unit === "h" ? 24 : 59}
+                value={time[unit]}
+                onChange={(e) => setTime({ ...time, [unit]: e.target.value })}
+              />
+              {{ h: "hours", m: "minutes", s: "seconds" }[unit]}
+            </label>
+          ))}
+          <button className="primary" disabled={!!busy}>
+            Set clock
+          </button>
+        </form>
+        {note && <p>{note}</p>}
+      </section>
       {error && <p className="error">{error}</p>}
       {orders?.length === 0 && <p>No paid orders yet.</p>}
       {orders?.map((o) => (

@@ -1787,3 +1787,22 @@ textarea {
     display: none;
   }
 }
+
+/* Admin: set the clock */
+.clock-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 12px;
+}
+.clock-form label {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.clock-form input {
+  width: 84px;
+}

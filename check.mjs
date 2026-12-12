@@ -390,6 +390,18 @@ try {
   orders = await (await admin("/api/admin/orders")).json();
   const noIcon = await call("/api/logo/" + orders.find((o) => o.title === "No Icon").id);
   assert.equal(noIcon.status, 404);
+
+  // The admin can set the time left by hand.
+  assert.equal((await admin("/api/admin/clock", { seconds: 60 }, "wrong")).status, 401);
+  assert.equal((await admin("/api/admin/clock", { seconds: 0 })).status, 400);
+  assert.equal((await admin("/api/admin/clock", { seconds: 86401 })).status, 400);
+  assert.equal((await admin("/api/admin/clock", { seconds: "60" })).status, 400);
+  viewer.drain();
+  const set = await admin("/api/admin/clock", { seconds: 3600 });
+  assert.equal(set.status, 200);
+  const { deadline: setTo } = await set.json();
+  assert.ok(Math.abs(setTo - Date.now() - 3600000) < 5000);
+  assert.equal((await viewer.next("state")).state.deadline, setTo);
   viewer.ws.close();
   console.log(
     "Passed live sync, presence, voting, country detection, time bonus, cooldown, batching, rate limits, payments, moderation and 83 archived presses.",
