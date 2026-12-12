@@ -225,6 +225,13 @@ export function Sponsors({
     window.addEventListener("buy-time", buy);
     return () => window.removeEventListener("buy-time", buy);
   }, [shop, ended]);
+  // The side panel's Promote button.
+  useEffect(() => {
+    if (!shop) return;
+    const promote = () => open("sponsor");
+    window.addEventListener("promote", promote);
+    return () => window.removeEventListener("promote", promote);
+  }, [shop]);
   function close() {
     dialog.current?.close();
     setKind(null);

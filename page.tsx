@@ -22,6 +22,7 @@ import { bonus, clock, cooldown, day, forecast, type Snapshot } from "./shared";
 import { Sponsors } from "./Sponsors";
 import { Dial } from "./Dial";
 import { Celebrate } from "./Celebrate";
+import { Rails } from "./Rails";
 import { forgetPass, getPass, savedPass } from "./captcha";
 import {
   World,
@@ -513,6 +514,7 @@ export default function Home() {
         )}
       </div>
       <section className="game">
+        {state && <Rails state={state} time={time} ended={ended} />}
         <div className="watch">
           <i className={offline ? "lost" : ""} />
           {offline
