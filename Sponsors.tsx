@@ -136,7 +136,7 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
       </nav>
       <small>
         Payments by Dodo Payments. Every listing is reviewed; a rejected sponsor
-        spot is refunded in full.
+        spot is refunded in full. <a href="/refund" target="_blank">Refund policy</a>
       </small>
     </form>
   );
@@ -203,6 +203,11 @@ export function Sponsors({
           </button>
         )}
       </nav>
+      )}
+      {shop && (
+        <small className="policy">
+          <a href="/refund">Refund policy</a>
+        </small>
       )}
       <dialog ref={dialog} onClose={() => setKind(null)}>
         <h2>

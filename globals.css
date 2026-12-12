@@ -821,3 +821,7 @@ button:disabled {
 .admin .panel a {
   overflow-wrap: anywhere;
 }
+.sponsors .policy {
+  display: block;
+  margin-top: 12px;
+}
