@@ -533,41 +533,120 @@ details p {
 }
 
 /* Sponsors */
-.sponsors .row {
-  align-items: flex-start;
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 14px;
+  margin: 14px 0 4px;
 }
-.sponsors .row em {
-  line-height: 24px;
-}
-.sponsors .row > div {
-  flex: 1;
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
 }
-.sponsors .row a {
+.card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-2px);
+}
+.card.top {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.card header {
+  width: auto;
+  margin: 0 0 4px;
+  padding: 0;
+  justify-content: flex-start;
+  gap: 10px;
+  z-index: auto;
+}
+.card .logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 6px;
+}
+.card .logo.letter {
+  font-size: 22px;
+}
+.card .rank {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.card.top .rank {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.card header b {
+  margin-left: auto;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.card > a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--text);
+  font-size: 18px;
   font-weight: 700;
-  line-height: 24px;
+  line-height: 1.3;
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-.sponsors .row a:hover {
-  text-decoration: underline;
+.card > a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
 }
-.sponsors .row a svg {
-  width: 13px;
-  height: 13px;
+.card > a:focus-visible {
+  outline: none;
+}
+.card:has(> a:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.card > a svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
   color: var(--muted);
 }
-.sponsors .row p {
-  margin: 2px 0 0;
-  font-size: 14px;
+.card p {
+  flex: 1;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.sponsors .row b {
-  line-height: 24px;
+.card footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.card footer small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sponsors > nav {
   flex-wrap: wrap;
@@ -583,9 +662,6 @@ details p {
   font-weight: 700;
   line-height: 20px;
   white-space: nowrap;
-}
-.badge + b {
-  margin-left: 0;
 }
 .policy {
   display: block;
@@ -1042,7 +1118,4 @@ textarea {
   color: var(--accent-text);
   font-weight: 700;
   font-size: 16px;
-}
-.sponsors .row em {
-  line-height: 36px;
 }

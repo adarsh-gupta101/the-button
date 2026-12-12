@@ -101,7 +101,8 @@ async function join(id, country, ip) {
     }
     throw Error("Timeout: " + type + JSON.stringify(messages).slice(0, 220));
   }
-  return { ws, next, init: await next("init") };
+  const drain = () => messages.splice(0);
+  return { ws, next, drain, init: await next("init") };
 }
 try {
   const a = await join("a", "IN"),
@@ -113,7 +114,9 @@ try {
 
   assert.equal(first.clicks, 1);
   // The clock started full, so the press can only top it back up to 24 hours.
-  assert.equal(first.deadline, first.now + 86400000);
+  // State is batched, so the snapshot is taken a moment after the press.
+  assert.ok(first.deadline <= first.now + 86400000);
+  assert.ok(first.deadline > first.now + 86400000 - 1000);
   assert.equal(first.lowest, first.recent[0].remaining);
   assert.ok(first.recent[0].remaining < 86400000);
   assert.equal(first.country, "IN");
@@ -121,6 +124,10 @@ try {
   const score = (await a.next("score")).personal;
   assert.equal(score.presses, 1);
   assert.equal(score.closest, first.lowest);
+  // The same browser must wait out the cooldown before pressing again.
+  a.ws.send("press");
+  const cooldown = await a.next("skip");
+  assert.ok(cooldown.wait > 9000 && cooldown.wait <= 10000);
   b.ws.send("react:1:2");
   assert.equal((await a.next("reaction")).emoji, 2);
   b.ws.send("react:1:3");
@@ -240,6 +247,9 @@ try {
       body: body && JSON.stringify(body),
     });
   const viewer = await join("9", "IN", "10.5.5.5");
+  // Let any batched press updates from earlier tests arrive and drop them.
+  await new Promise((done) => setTimeout(done, 400));
+  viewer.drain();
   const sponsor = {
     kind: "sponsor",
     title: "Acme Rockets",
@@ -372,7 +382,7 @@ try {
   assert.equal(noIcon.status, 404);
   viewer.ws.close();
   console.log(
-    "Passed live sync, presence, voting, country detection, time bonus, rate limits, payments, moderation and 83 archived presses.",
+    "Passed live sync, presence, voting, country detection, time bonus, cooldown, batching, rate limits, payments, moderation and 83 archived presses.",
   );
   for (const s of [a, b, duplicate]) s.ws.close();
 } finally {

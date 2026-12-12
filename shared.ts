@@ -1,6 +1,9 @@
 export const day = 86400000;
 // Each press adds this much time. The clock never holds more than `day`.
 export const bonus = 10000;
+// Each browser can press once per cooldown, so one person can only offset
+// their own share of the drain.
+export const cooldown = 10000;
 // Time on the clock when the game launches.
 export const start = day;
 export const emojis = ["😱", "🙏", "🦸", "👏", "🔥"];

@@ -17,7 +17,7 @@ import {
   Moon,
 } from "lucide-react";
 
-import { bonus, clock, day, forecast, type Snapshot } from "./shared";
+import { bonus, clock, cooldown, day, forecast, type Snapshot } from "./shared";
 import { Sponsors } from "./Sponsors";
 import {
   World,
@@ -43,6 +43,10 @@ export default function Home() {
   const [sound, setSound] = useState(true);
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
+  // When this browser may press again (server time).
+  const [readyAt, setReadyAt] = useState(0);
+  // 0 → 1 while the clock rolls down from 24 hours to the real time on load.
+  const [roll, setRoll] = useState(0);
   // Light by default; index.html applies the saved choice before first paint.
   const [theme, setTheme] = useState(
     () => document.documentElement.dataset.theme || "light",
@@ -124,8 +128,13 @@ export default function Home() {
         if (msg.type === "state" || msg.type === "init") {
           const next: Snapshot = msg.state;
           attempts = 0;
-          if (msg.type === "state" && previous.current < next.clicks)
-            announce(next.player + " added " + bonus / 1000 + " seconds!");
+          const added = next.clicks - previous.current;
+          if (msg.type === "state" && previous.current >= 0 && added > 0)
+            announce(
+              added === 1
+                ? next.player + " added " + bonus / 1000 + " seconds!"
+                : added + " presses just added time!",
+            );
           previous.current = next.clicks;
           offset.current = next.now - Date.now();
           setTime(next.now);
@@ -153,9 +162,13 @@ export default function Home() {
           });
         } else if (msg.type === "score") {
           setBusy(false);
+          setReadyAt(Date.now() + offset.current + cooldown);
           setState((old) => (old ? { ...old, personal: msg.personal } : old));
           announce("You added " + bonus / 1000 + " seconds.");
-        } else if (msg.type === "skip") setBusy(false);
+        } else if (msg.type === "skip") {
+          setBusy(false);
+          if (msg.wait) setReadyAt(Date.now() + offset.current + msg.wait);
+        }
       };
       ws.onclose = () => {
         if (stopped || socket.current !== ws) return;
@@ -182,7 +195,7 @@ export default function Home() {
       if (Date.now() - lastSeen > 55000) socket.current?.close();
       else send("ping");
     }, 20000);
-    const ticker = setInterval(() => setTime(Date.now() + offset.current), 500);
+    const ticker = setInterval(() => setTime(Date.now() + offset.current), 250);
     document.addEventListener("visibilitychange", visibility);
     return () => {
       stopped = true;
@@ -193,13 +206,34 @@ export default function Home() {
       document.removeEventListener("visibilitychange", visibility);
     };
   }, []);
+  const ready = !!state;
+  useEffect(() => {
+    if (!ready) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setRoll(1);
+      return;
+    }
+    const begin = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - begin) / 1600);
+      setRoll(progress);
+      if (progress < 1) frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [ready]);
   const remaining = state
     ? Math.max(0, Math.min(day, state.deadline - time))
     : day;
+  // Roll down from 24 hours instead of flashing it and jumping.
+  const shown =
+    roll >= 1 ? remaining : day - (day - remaining) * (1 - (1 - roll) ** 3);
+  const wait = Math.max(0, Math.ceil((readyAt - time) / 1000));
   const silence = state ? Math.max(0, time - state.started) : 0;
   const lowest = Math.min(state?.lowest ?? day, remaining);
   const ended = !!state && remaining === 0;
-  const digits = clock(Math.ceil(remaining / 1000)).split(":");
+  const digits = clock(Math.ceil(shown / 1000)).split(":");
   const shift = state
     ? Math.max(0, Math.floor(time / 60000) - state.minute)
     : 0;
@@ -280,7 +314,7 @@ export default function Home() {
           <button
             className="base"
             aria-label={"Add " + bonus / 1000 + " seconds to the global timer"}
-            disabled={!state || busy || ended || offline}
+            disabled={!state || busy || ended || offline || wait > 0}
             onClick={press}
           >
             <span className="rim">
@@ -296,9 +330,11 @@ export default function Home() {
             {ended
               ? "The clock hit zero."
               : message ||
-                "Every press adds " +
-                  bonus / 1000 +
-                  " seconds. The clock holds 24 hours at most."}
+                (wait > 0
+                  ? "You can press again in " + wait + "s."
+                  : "Every press adds " +
+                    bonus / 1000 +
+                    " seconds. The clock holds 24 hours at most.")}
           </b>
           <p>
             {ended

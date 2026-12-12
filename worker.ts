@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import {
   alias,
   checkOrder,
+  cooldown,
   day,
   emojis,
   extend,
@@ -518,6 +519,17 @@ export class ButtonRoom extends DurableObject<Env> {
         }
       }
   }
+  // Presses are sent to viewers in batches, at most four times a second, so a
+  // busy minute costs the same number of broadcasts as a quiet one.
+  flushing = false;
+  flushSoon() {
+    if (this.flushing) return;
+    this.flushing = true;
+    setTimeout(() => {
+      this.flushing = false;
+      this.broadcast({ type: "state", state: this.snapshot(Date.now()) });
+    }, 250);
+  }
   personal({ id, country }: Session) {
     const score = this.sql
       .exec("SELECT presses,closest FROM scores WHERE id=?", id)
@@ -646,8 +658,9 @@ export class ButtonRoom extends DurableObject<Env> {
       const previous = this.sql
         .exec("SELECT last FROM scores WHERE id=?", id)
         .toArray()[0];
-      if (remaining <= 0 || (previous && now - Number(previous.last) < 500)) {
-        ws.send(JSON.stringify({ type: "skip" }));
+      const wait = previous ? Number(previous.last) + cooldown - now : 0;
+      if (remaining <= 0 || wait > 0) {
+        ws.send(JSON.stringify({ type: "skip", wait: Math.max(0, wait) }));
         return;
       }
       const sequence = clock.clicks + 1;
@@ -691,8 +704,7 @@ export class ButtonRoom extends DurableObject<Env> {
         );
         if (record === sequence) this.sql.exec("DELETE FROM votes");
       });
-      const state = this.snapshot(now);
-      this.broadcast({ type: "state", state });
+      this.flushSoon();
       const score = JSON.stringify({
         type: "score",
         personal: this.personal(session),

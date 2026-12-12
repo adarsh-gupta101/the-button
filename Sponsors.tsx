@@ -193,6 +193,13 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
   );
 }
 
+function host(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
 export function Sponsors({
   sponsors,
   time,
@@ -222,31 +229,42 @@ export function Sponsors({
         Sponsors<small>{promoDays}-day spots</small>
       </h2>
       {live.length === 0 && <p>No sponsors yet. Top spot is up for grabs.</p>}
-      {live.map((s, i) => (
-        <div className="row" key={s.id}>
-          <em>{i + 1}</em>
-          <Logo id={s.id} title={s.title} />
-          <div>
-            <a
-              href={s.url}
-              target="_blank"
-              rel="sponsored nofollow noopener noreferrer"
-            >
-              {s.title} <ExternalLink />
-            </a>
-            {s.description && <p>{s.description}</p>}
-          </div>
-          {s.kind === "save" && s.added > 0 && (
-            <span className="badge" title="Time this sponsor added to the clock">
-              +
-              {s.added >= 3600000
-                ? Math.round(s.added / 360000) / 10 + "h"
-                : Math.max(1, Math.round(s.added / 60000)) + "m"}
-            </span>
-          )}
-          <b>{dollars(s.amount)}</b>
+      {live.length > 0 && (
+        <div className="cards">
+          {live.map((s, i) => (
+            <article className={"card" + (i === 0 ? " top" : "")} key={s.id}>
+              <header>
+                <Logo id={s.id} title={s.title} />
+                <span className="rank">#{i + 1}</span>
+                <b>{dollars(s.amount)}</b>
+              </header>
+              <a
+                href={s.url}
+                target="_blank"
+                rel="sponsored nofollow noopener noreferrer"
+              >
+                {s.title} <ExternalLink />
+              </a>
+              {s.description && <p>{s.description}</p>}
+              <footer>
+                <small>{host(s.url)}</small>
+                {s.kind === "save" && s.added > 0 && (
+                  <span
+                    className="badge"
+                    title="Time this sponsor added to the clock"
+                  >
+                    +
+                    {s.added >= 3600000
+                      ? Math.round(s.added / 360000) / 10 + "h"
+                      : Math.max(1, Math.round(s.added / 60000)) + "m"}{" "}
+                    added
+                  </span>
+                )}
+              </footer>
+            </article>
+          ))}
         </div>
-      ))}
+      )}
       {shop && (
       <nav>
         <button onClick={() => open("sponsor")}>
