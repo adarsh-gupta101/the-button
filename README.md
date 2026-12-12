@@ -7,7 +7,7 @@ One shared countdown. Every valid press adds 10 seconds, up to a maximum of 24 h
 Extract the ZIP and commit its contents at the repository root. Include package-lock.json, public, .node-version and wrangler.jsonc.
 
 1. In Cloudflare Workers & Pages, create a **Worker** from your Git repository. Select the production branch.
-2. Use the Worker name `alttab-button`, matching wrangler.jsonc. Use the repository root as the root directory. Set Node.js to 24 (NODE_VERSION=24 if your build environment ignores .node-version).
+2. Use the Worker name `the-button`, matching wrangler.jsonc. Use the repository root as the root directory. Set Node.js to 24 (NODE_VERSION=24 if your build environment ignores .node-version).
 3. Set the build command to `npm run build` and the deploy command to `npx wrangler deploy`. Cloudflare installs dependencies from the lockfile.
 4. Deploy and open the workers.dev URL. The first WebSocket connection starts a new game. The ROOM binding and v1 migration in wrangler.jsonc provision the storage. No D1 ID, secrets or external map services are required.
 5. To use button.alttab.live on an active Cloudflare zone, select the deployed Worker, Settings → Domains & Routes → Add → Custom Domain. Resolve any existing conflicting CNAME at button before switching. The previous ChatGPT Sites DNS instructions apply only to the separately hosted preview.
