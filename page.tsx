@@ -87,7 +87,7 @@ export default function Home() {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     if (!params.has("order")) return;
-    history.replaceState(null, "", location.pathname);
+    window.history.replaceState(null, "", location.pathname);
     setMessage("Thanks! Your listing appears once it's approved.");
     clear.current = window.setTimeout(() => setMessage(""), 8000);
   }, []);
@@ -203,12 +203,12 @@ export default function Home() {
   const shift = state
     ? Math.max(0, Math.floor(time / 60000) - state.minute)
     : 0;
-  const history = Array.from(
+  const activity = Array.from(
     { length: 15 },
     (_, i) => state?.history[i + shift] ?? 0,
   );
-  const peak = Math.max(1, ...history);
-  const total = history.reduce((sum, n) => sum + n, 0);
+  const peak = Math.max(1, ...activity);
+  const total = activity.reduce((sum, n) => sum + n, 0);
   const shareText = state?.personal.presses
     ? "I’ve kept the internet’s clock alive " +
       state.personal.presses +
@@ -408,7 +408,7 @@ export default function Home() {
             {total.toLocaleString("en-US")} {total === 1 ? "press" : "presses"}
           </strong>
           <div className="chart" aria-label="Presses per minute">
-            {history.map((count, index) => {
+            {activity.map((count, index) => {
               const title =
                 (index === 14 ? "This minute" : 14 - index + " min ago") +
                 " · " +
