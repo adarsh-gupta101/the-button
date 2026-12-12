@@ -1,0 +1,300 @@
+import { DurableObject } from "cloudflare:workers";
+import {
+  alias,
+  day,
+  emojis,
+  extend,
+  pageSize,
+  start,
+  type Press,
+} from "./shared";
+
+export default {
+  async fetch(req: Request, env: { ROOM: DurableObjectNamespace<ButtonRoom> }) {
+    const url = new URL(req.url);
+    if (url.pathname !== "/api/live" && url.pathname !== "/api/history")
+      return new Response(null, { status: 404 });
+    const room = env.ROOM.getByName("global");
+    if (url.pathname === "/api/history") return room.fetch(req);
+    if (
+      req.headers.get("Upgrade")?.toLowerCase() !== "websocket" ||
+      req.headers.get("Origin") !== url.origin
+    )
+      return new Response(null, { status: 403 });
+    const country = String(req.cf?.country ?? "XX");
+    const headers = new Headers(req.headers);
+    headers.set("x-region", /^[A-Z]{2}$/.test(country) ? country : "XX");
+    return room.fetch(new Request(req, { headers }));
+  },
+};
+type Session = { id: string; country: string };
+type Clock = {
+  launch: number;
+  started: number;
+  clicks: number;
+  longest: number;
+  record: number;
+  deadline: number;
+  lowest: number;
+};
+export class ButtonRoom extends DurableObject {
+  sql = this.ctx.storage.sql;
+  constructor(ctx: DurableObjectState, env: unknown) {
+    super(ctx, env);
+    this.sql.exec(`
+ CREATE TABLE IF NOT EXISTS clock (launch INTEGER,started INTEGER,clicks INTEGER,longest INTEGER,record INTEGER);
+ CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY,stamp INTEGER,duration INTEGER,player TEXT,country TEXT);
+ CREATE TABLE IF NOT EXISTS scores(id TEXT PRIMARY KEY,presses INTEGER,best INTEGER,last INTEGER);
+ CREATE TABLE IF NOT EXISTS countries(country TEXT PRIMARY KEY,resets INTEGER);
+ CREATE TABLE IF NOT EXISTS activity(minute INTEGER PRIMARY KEY,presses INTEGER);
+ CREATE TABLE IF NOT EXISTS votes(id TEXT PRIMARY KEY,record INTEGER,emoji INTEGER);`);
+    // Upgrade from the reset-to-24-hours game. Under the old rules the time left
+    // at each press was always 24 hours minus the gap since the previous press.
+    const columns = (table: string) =>
+      new Set(
+        this.sql
+          .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+          .toArray()
+          .map((row) => row.name),
+      );
+    if (!columns("clock").has("deadline"))
+      this.sql.exec(`
+ ALTER TABLE clock ADD COLUMN deadline INTEGER;
+ ALTER TABLE clock ADD COLUMN lowest INTEGER;
+ UPDATE clock SET deadline=started+${day},lowest=${day}-longest;`);
+    if (!columns("events").has("remaining"))
+      this.sql.exec(`
+ ALTER TABLE events ADD COLUMN remaining INTEGER;
+ UPDATE events SET remaining=${day}-duration;`);
+    if (!columns("scores").has("closest"))
+      this.sql.exec(`
+ ALTER TABLE scores ADD COLUMN closest INTEGER;
+ UPDATE scores SET closest=${day}-best;`);
+    this.sql.exec(`
+ DROP INDEX IF EXISTS high;
+ CREATE INDEX IF NOT EXISTS saves ON events(remaining ASC,sequence ASC);`);
+    this.ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair("ping", "pong"),
+    );
+  }
+  clock() {
+    return this.sql.exec<Clock>("SELECT * FROM clock").one();
+  }
+  viewers(exclude?: WebSocket) {
+    return new Set(
+      this.ctx
+        .getWebSockets()
+        .filter((ws) => ws !== exclude && ws.readyState === 1)
+        .map((ws) => this.ctx.getTags(ws)[0]),
+    ).size;
+  }
+  broadcast(data: unknown, exclude?: WebSocket) {
+    const message = JSON.stringify(data);
+    for (const ws of this.ctx.getWebSockets())
+      if (ws !== exclude && ws.readyState === 1) {
+        try {
+          ws.send(message);
+        } catch {
+          ws.close(1011, "Reconnect");
+        }
+      }
+  }
+  personal({ id, country }: Session) {
+    const score = this.sql
+      .exec("SELECT presses,closest FROM scores WHERE id=?", id)
+      .toArray()[0];
+    return { name: alias(id), country, presses: 0, closest: null, ...score };
+  }
+  snapshot(now: number) {
+    const clock = this.clock();
+    const minute = Math.floor(now / 60000);
+    const buckets = new Map(
+      this.sql
+        .exec("SELECT * FROM activity WHERE minute>=?", minute - 14)
+        .toArray()
+        .map((row) => [row.minute, row.presses]),
+    );
+    const recent = this.sql
+      .exec<Press>("SELECT * FROM events ORDER BY sequence DESC LIMIT 5")
+      .toArray();
+    const hall = this.sql
+      .exec<Press>(
+        "SELECT * FROM events ORDER BY remaining,sequence LIMIT 5",
+      )
+      .toArray();
+    const winner = hall[0];
+    let breaking = null;
+    if (
+      winner &&
+      winner.sequence === clock.record &&
+      now - winner.stamp < 60000
+    ) {
+      const counts = emojis.map(() => 0);
+      for (const row of this.sql.exec(
+        "SELECT emoji,count(*) AS total FROM votes WHERE record=? GROUP BY emoji",
+        clock.record,
+      ))
+        counts[Number(row.emoji)] = Number(row.total);
+      breaking = { ...winner, counts };
+    }
+    return {
+      ...clock,
+      now,
+      minute,
+      recent,
+      hall,
+      breaking,
+      watching: this.viewers(),
+      player: recent[0]?.player ?? null,
+      country: recent[0]?.country ?? "XX",
+      top: this.sql
+        .exec("SELECT * FROM countries ORDER BY resets DESC,country")
+        .toArray(),
+      history: Array.from(
+        { length: 15 },
+        (_, i) => buckets.get(minute - 14 + i) ?? 0,
+      ),
+    };
+  }
+  fetch(req: Request) {
+    const url = new URL(req.url);
+    if (url.pathname === "/api/history") {
+      const before = Number(
+        url.searchParams.get("before") ?? Number.MAX_SAFE_INTEGER,
+      );
+      if (!Number.isSafeInteger(before) || before < 1)
+        return new Response(null, { status: 400 });
+      return Response.json(
+        this.sql
+          .exec(
+            "SELECT * FROM events WHERE sequence<? ORDER BY sequence DESC LIMIT ?",
+            before,
+            pageSize,
+          )
+          .toArray(),
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+    const id = req.headers.get("Sec-WebSocket-Protocol") ?? "";
+    if (!/^[a-f0-9]{32}$/.test(id)) return new Response(null, { status: 400 });
+    const now = Date.now();
+    this.sql.exec(
+      "INSERT INTO clock(launch,started,clicks,longest,record,deadline,lowest) SELECT ?,?,0,0,0,?,? WHERE NOT EXISTS(SELECT 1 FROM clock)",
+      now,
+      now,
+      now + start,
+      start,
+    );
+    const session = { id, country: req.headers.get("x-region")! };
+    const [client, ws] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(ws, [id]);
+    ws.serializeAttachment(session);
+    const state = this.snapshot(now);
+    ws.send(
+      JSON.stringify({ type: "init", state, personal: this.personal(session) }),
+    );
+    this.broadcast({ type: "watch", watching: state.watching }, ws);
+    return new Response(null, {
+      status: 101,
+      webSocket: client,
+      headers: { "Sec-WebSocket-Protocol": id },
+    });
+  }
+  webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (typeof message !== "string" || message.length > 90) return;
+    const session = ws.deserializeAttachment() as Session;
+    const { id, country } = session;
+    const now = Date.now();
+    const clock = this.clock();
+    const duration = now - clock.started;
+    const remaining = clock.deadline - now;
+    if (message === "press") {
+      const previous = this.sql
+        .exec("SELECT last FROM scores WHERE id=?", id)
+        .toArray()[0];
+      if (remaining <= 0 || (previous && now - Number(previous.last) < 500)) {
+        ws.send(JSON.stringify({ type: "skip" }));
+        return;
+      }
+      const sequence = clock.clicks + 1;
+      const minute = Math.floor(now / 60000);
+      // A record is the closest save: a press with less time left than ever before.
+      const record = remaining < clock.lowest ? sequence : clock.record;
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          "INSERT INTO events(sequence,stamp,duration,player,country,remaining) VALUES(?,?,?,?,?,?)",
+          sequence,
+          now,
+          duration,
+          alias(id),
+          country,
+          remaining,
+        );
+        this.sql.exec(
+          "UPDATE clock SET started=?,clicks=?,longest=?,record=?,deadline=?,lowest=?",
+          now,
+          sequence,
+          Math.max(clock.longest, duration),
+          record,
+          extend(clock.deadline, now),
+          Math.min(clock.lowest, remaining),
+        );
+        this.sql.exec(
+          "INSERT INTO scores(id,presses,best,last,closest) VALUES(?,1,?,?,?) ON CONFLICT(id) DO UPDATE SET presses=presses+1,best=max(best,excluded.best),last=excluded.last,closest=min(closest,excluded.closest)",
+          id,
+          duration,
+          now,
+          remaining,
+        );
+        this.sql.exec(
+          "INSERT INTO countries VALUES(?,1) ON CONFLICT(country) DO UPDATE SET resets=resets+1",
+          country,
+        );
+        this.sql.exec("DELETE FROM activity WHERE minute<?", minute - 14);
+        this.sql.exec(
+          "INSERT INTO activity VALUES(?,1) ON CONFLICT(minute) DO UPDATE SET presses=presses+1",
+          minute,
+        );
+        if (record === sequence) this.sql.exec("DELETE FROM votes");
+      });
+      const state = this.snapshot(now);
+      this.broadcast({ type: "state", state });
+      const score = JSON.stringify({
+        type: "score",
+        personal: this.personal(session),
+      });
+      for (const peer of this.ctx.getWebSockets(id))
+        if (peer.readyState === 1) peer.send(score);
+      return;
+    }
+    const reaction = /^react:(\d+):(\d)$/.exec(message);
+    if (
+      !reaction ||
+      !clock.record ||
+      Number(reaction[1]) !== clock.record ||
+      Number(reaction[2]) >= emojis.length
+    )
+      return;
+    const stamp = this.sql
+      .exec("SELECT stamp FROM events WHERE sequence=?", clock.record)
+      .one().stamp;
+    if (now - Number(stamp) >= 60000) return;
+    const emoji = Number(reaction[2]);
+    if (
+      this.sql.exec(
+        "INSERT OR IGNORE INTO votes VALUES(?,?,?)",
+        id,
+        clock.record,
+        emoji,
+      ).rowsWritten
+    )
+      this.broadcast({ type: "reaction", sequence: clock.record, emoji });
+  }
+  webSocketClose(ws: WebSocket) {
+    ws.close();
+    this.broadcast({ type: "watch", watching: this.viewers(ws) }, ws);
+  }
+  webSocketError(ws: WebSocket) {
+    this.webSocketClose(ws);
+  }
+}

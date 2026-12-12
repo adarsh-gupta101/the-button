@@ -1,0 +1,506 @@
+import React from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  Share2,
+  Volume2,
+  VolumeX,
+  MousePointerClick,
+  Timer,
+  Hourglass,
+  Fingerprint,
+  Globe2,
+  X,
+  Copy,
+  Check,
+} from "lucide-react";
+
+import { bonus, clock, day, forecast, type Snapshot } from "./shared";
+import {
+  World,
+  Hall,
+  Timeline,
+  Reactions,
+  flag,
+  countryName,
+} from "./Analytics";
+function visitorId() {
+  let id = localStorage.getItem("button-visitor");
+  if (!id) {
+    id = crypto.randomUUID().replaceAll("-", "");
+    localStorage.setItem("button-visitor", id);
+  }
+  return id;
+}
+export default function Home() {
+  const [state, setState] = useState<Snapshot>();
+  const [time, setTime] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [sound, setSound] = useState(true);
+  const [message, setMessage] = useState("");
+  const [copied, setCopied] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const offset = useRef(0);
+  const socket = useRef<WebSocket | null>(null);
+  const previous = useRef(-1);
+  const audio = useRef<AudioContext | null>(null);
+  const clear = useRef(0);
+  function announce(text: string) {
+    setMessage(text);
+    window.clearTimeout(clear.current);
+    clear.current = window.setTimeout(() => setMessage(""), 2400);
+  }
+  function clickSound() {
+    try {
+      const ctx = (audio.current ??= new AudioContext());
+      void ctx.resume();
+      for (const delay of [0, 0.12]) {
+        const tone = ctx.createOscillator(),
+          gain = ctx.createGain();
+        const start = ctx.currentTime + delay;
+        tone.frequency.setValueAtTime(delay ? 350 : 185, start);
+        tone.frequency.exponentialRampToValueAtTime(45, start + 0.09);
+        gain.gain.setValueAtTime(0.3, start);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.12);
+        tone.connect(gain).connect(ctx.destination);
+        tone.start(start);
+        tone.stop(start + 0.13);
+      }
+    } catch {}
+  }
+
+  function send(message: string) {
+    if (socket.current?.readyState === WebSocket.OPEN)
+      socket.current.send(message);
+  }
+  function press() {
+    if (socket.current?.readyState !== WebSocket.OPEN) return;
+    setBusy(true);
+    if (sound) clickSound();
+    send("press");
+  }
+  useEffect(() => {
+    let stopped = false;
+    let reconnect = 0;
+    let attempts = 0;
+    let lastSeen = Date.now();
+    function connect() {
+      if (stopped || document.hidden) return;
+      const ws = new WebSocket(
+        (location.protocol === "https:" ? "wss://" : "ws://") +
+          location.host +
+          "/api/live",
+        visitorId(),
+      );
+      socket.current = ws;
+      lastSeen = Date.now();
+      ws.onmessage = (e) => {
+        if (socket.current !== ws) return;
+        lastSeen = Date.now();
+        if (e.data === "pong") return;
+        const msg = JSON.parse(e.data);
+        if (msg.type === "state" || msg.type === "init") {
+          const next: Snapshot = msg.state;
+          attempts = 0;
+          if (msg.type === "state" && previous.current < next.clicks)
+            announce(next.player + " added " + bonus / 1000 + " seconds!");
+          previous.current = next.clicks;
+          offset.current = next.now - Date.now();
+          setTime(next.now);
+          setState((old) => ({
+            ...next,
+            personal: msg.personal ?? old?.personal,
+          }));
+          setOffline(false);
+        } else if (msg.type === "watch") {
+          setState((old) => (old ? { ...old, watching: msg.watching } : old));
+        } else if (msg.type === "reaction") {
+          setState((old) => {
+            if (!old?.breaking || old.breaking.sequence !== msg.sequence)
+              return old;
+            const counts = [...old.breaking.counts];
+            counts[msg.emoji]++;
+            return { ...old, breaking: { ...old.breaking, counts } };
+          });
+        } else if (msg.type === "score") {
+          setBusy(false);
+          setState((old) => (old ? { ...old, personal: msg.personal } : old));
+          announce("You added " + bonus / 1000 + " seconds.");
+        } else if (msg.type === "skip") setBusy(false);
+      };
+      ws.onclose = () => {
+        if (stopped || socket.current !== ws) return;
+        socket.current = null;
+        setOffline(true);
+        setBusy(false);
+        reconnect = window.setTimeout(
+          connect,
+          Math.min(15000, 750 * 2 ** attempts++),
+        );
+      };
+    }
+    function visibility() {
+      clearTimeout(reconnect);
+      if (document.hidden) {
+        socket.current?.close();
+        socket.current = null;
+        setOffline(true);
+        setBusy(false);
+      } else if (!socket.current) connect();
+    }
+    connect();
+    const ping = setInterval(() => {
+      if (Date.now() - lastSeen > 55000) socket.current?.close();
+      else send("ping");
+    }, 20000);
+    const ticker = setInterval(() => setTime(Date.now() + offset.current), 500);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      stopped = true;
+      clearInterval(ping);
+      clearInterval(ticker);
+      clearTimeout(reconnect);
+      socket.current?.close();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
+  const remaining = state
+    ? Math.max(0, Math.min(day, state.deadline - time))
+    : day;
+  const silence = state ? Math.max(0, time - state.started) : 0;
+  const lowest = Math.min(state?.lowest ?? day, remaining);
+  const ended = !!state && remaining === 0;
+  const digits = clock(Math.ceil(remaining / 1000)).split(":");
+  const shift = state
+    ? Math.max(0, Math.floor(time / 60000) - state.minute)
+    : 0;
+  const history = Array.from(
+    { length: 15 },
+    (_, i) => state?.history[i + shift] ?? 0,
+  );
+  const peak = Math.max(1, ...history);
+  const total = history.reduce((sum, n) => sum + n, 0);
+  const shareText = state?.personal.presses
+    ? "I’ve kept the internet’s clock alive " +
+      state.personal.presses +
+      " " +
+      (state.personal.presses === 1 ? "time" : "times") +
+      (state.personal.closest !== null
+        ? ". Closest save: " +
+          clock(Math.ceil(state.personal.closest / 1000)) +
+          " left"
+        : "") +
+      ". Help keep it from hitting zero."
+    : "Every press adds " +
+      bonus / 1000 +
+      " seconds. Can the internet keep this clock from hitting zero?";
+  return (
+    <main>
+      <header>
+        <strong>
+          <img src="/favicon.svg" width="32" alt="" />
+          The Button
+        </strong>
+        <nav>
+          <button
+            aria-label={sound ? "Mute sound" : "Enable sound"}
+            onClick={() => {
+              if (!sound) clickSound();
+              setSound(!sound);
+            }}
+          >
+            {sound ? <Volume2 /> : <VolumeX />}
+          </button>
+          <button
+            onClick={() => {
+              setCopied(false);
+              dialog.current?.showModal();
+            }}
+          >
+            <Share2 /> Share
+          </button>
+        </nav>
+      </header>
+      <section className="game">
+        <div className="watch">
+          <i className={offline ? "lost" : ""} />
+          {offline
+            ? "Reconnecting…"
+            : state
+              ? state.watching.toLocaleString("en-US") + " watching now"
+              : "Connecting…"}
+        </div>
+        <h1 aria-label={digits.join(":")} role="timer">
+          {digits.map((digit, index) => (
+            <span key={index}>{digit}</span>
+          ))}
+        </h1>
+        <div className="stage">
+          <div className="radar" />
+          <button
+            className="base"
+            aria-label={"Add " + bonus / 1000 + " seconds to the global timer"}
+            disabled={!state || busy || ended || offline}
+            onClick={press}
+          >
+            <span className="rim">
+              <span className="socket" />
+            </span>
+            <span className="cap">
+              <span />
+            </span>
+          </button>
+        </div>
+        <div className="rules" aria-live="polite">
+          <b>
+            {ended
+              ? "The clock hit zero."
+              : message ||
+                "Every press adds " +
+                  bonus / 1000 +
+                  " seconds. The clock holds 24 hours at most."}
+          </b>
+          <p>
+            {ended
+              ? "The internet stopped pressing in time."
+              : "Nobody knows what happens at zero."}
+          </p>
+        </div>
+      </section>
+      <section className="stats">
+        <article>
+          <label>
+            <MousePointerClick />
+            Total clicks
+          </label>
+          <strong>{state?.clicks.toLocaleString("en-US") ?? "—"}</strong>
+        </article>
+        <article>
+          <label>
+            <Timer />
+            Closest to zero
+          </label>
+          <strong>{clock(Math.ceil(lowest / 1000))}</strong>
+        </article>
+        <article>
+          <label>
+            <Hourglass />
+            Longest silence
+          </label>
+          <strong>
+            {clock(Math.floor(Math.max(state?.longest ?? 0, silence) / 1000))}
+          </strong>
+        </article>
+        <article>
+          <label>
+            <Fingerprint />
+            Last press
+          </label>
+          <strong className="person">
+            {state?.player ? (
+              <>
+                <span title={countryName(state.country)}>
+                  {flag(state.country)}
+                </span>{" "}
+                {state.player}
+              </>
+            ) : (
+              "No presses yet"
+            )}
+          </strong>
+        </article>
+      </section>
+      {state && (
+        <>
+          <section className="panel probability">
+            <div>
+              <h2>At this pace, zero arrives in</h2>
+              <details>
+                <summary>How the estimate works</summary>
+                <p>
+                  The clock drains one second every second, and each press
+                  adds {bonus / 1000}. Holding steady takes{" "}
+                  {60000 / bonus} presses a minute. This projects the time
+                  left at the press rate of the last 15 minutes. A burst of
+                  traffic or a quiet hour changes it quickly.
+                </p>
+              </details>
+            </div>
+            <strong>
+              {offline
+                ? "Offline"
+                : forecast(remaining, total, 15 * 60000)}
+            </strong>
+          </section>
+          <div className="insights">
+            <World state={state} />
+            <Hall hall={state.hall} />
+          </div>
+          <Timeline state={state} time={time} />
+          {state.breaking &&
+            time - state.breaking.stamp < 60000 &&
+            !offline && (
+              <Reactions
+                key={state.breaking.sequence}
+                record={state.breaking}
+                send={send}
+              />
+            )}
+        </>
+      )}
+      <div className="insights">
+        <section className="panel">
+          <h2>
+            <Activity />
+            Global activity<small>15 min</small>
+          </h2>
+          <strong>
+            {total.toLocaleString("en-US")} {total === 1 ? "press" : "presses"}
+          </strong>
+          <div className="chart" aria-label="Presses per minute">
+            {history.map((count, index) => {
+              const title =
+                (index === 14 ? "This minute" : 14 - index + " min ago") +
+                " · " +
+                count +
+                (count === 1 ? " press" : " presses");
+              return (
+                <div
+                  key={index}
+                  tabIndex={0}
+                  aria-label={title}
+                  data-tip={title}
+                >
+                  <span
+                    style={{
+                      height: Math.max(3, (100 * count) / peak) + "%",
+                      opacity: count ? 1 : 0.22,
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <div className="scale">
+            14 min ago <small>Now</small>
+          </div>
+        </section>
+        <section className="panel">
+          <h2>
+            <Fingerprint />
+            Your impact
+            <small>
+              {state && (
+                <>
+                  {flag(state.personal.country)} {state.personal.name}
+                </>
+              )}
+            </small>
+          </h2>
+          <div className="row">
+            Your presses<b>{state?.personal.presses ?? 0}</b>
+          </div>
+          <div className="row">
+            Your closest save
+            <b>
+              {state?.personal.closest != null
+                ? clock(Math.ceil(state.personal.closest / 1000)) + " left"
+                : "—"}
+            </b>
+          </div>
+          <button
+            onClick={() => {
+              setCopied(false);
+              dialog.current?.showModal();
+            }}
+          >
+            <Share2 />
+            {state?.personal.presses ? "Share my stats" : "Challenge a friend"}
+          </button>
+        </section>
+      </div>
+      <div className="insights boards">
+        <section className="countries">
+          <h2>
+            <Timer />
+            Recent presses<small>Time left</small>
+          </h2>
+          {!state?.recent.length && <p>Waiting for the next press.</p>}
+          {state?.recent.map((item) => (
+            <div className="row" key={item.sequence}>
+              <span title={countryName(item.country)}>
+                {flag(item.country)}
+              </span>
+              {item.player}
+              <small>
+                {Math.max(0, Math.floor((time - item.stamp) / 1000))}s ago
+              </small>
+              <b>{clock(Math.ceil(item.remaining / 1000))}</b>
+            </div>
+          ))}
+        </section>
+        <section className="countries">
+          <h2>
+            <Globe2 />
+            Top countries <small>Presses</small>
+          </h2>
+          {!state?.top.length && (
+            <p>Country rankings appear after the first press.</p>
+          )}
+          {state?.top.slice(0, 10).map(({ country, resets }, index) => (
+            <div className="row" key={country}>
+              <small>{index + 1}</small>
+              {flag(country)} {countryName(country)}
+              <b>{resets.toLocaleString("en-US")}</b>
+            </div>
+          ))}
+        </section>
+      </div>
+      <dialog ref={dialog}>
+        <h2>
+          Share The Button
+          <button aria-label="Close" onClick={() => dialog.current?.close()}>
+            <X />
+          </button>
+        </h2>
+        <p>{shareText}</p>
+        <input
+          aria-label="Link"
+          readOnly
+          value={typeof window === "undefined" ? "" : window.location.origin}
+          onFocus={(e) => e.target.select()}
+        />
+        <nav>
+          <button
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(
+                  shareText + " " + location.origin,
+                );
+                setCopied(true);
+              } catch {
+                dialog.current?.querySelector("input")?.select();
+              }
+            }}
+          >
+            {copied ? <Check /> : <Copy />}
+            {copied ? "Copied" : "Copy post"}
+          </button>
+          <button
+            onClick={() =>
+              window.open(
+                "https://twitter.com/intent/tweet?text=" +
+                  encodeURIComponent(shareText + " " + location.origin),
+                "_blank",
+                "noopener",
+              )
+            }
+          >
+            Post on 𝕏
+          </button>
+        </nav>
+      </dialog>
+    </main>
+  );
+}

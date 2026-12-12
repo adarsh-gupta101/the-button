@@ -1,0 +1,22 @@
+{
+  "name": "the-button",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "test": "npm run build && wrangler deploy --dry-run --outdir .check && node check.mjs && node --test test.mjs"
+  },
+  "dependencies": {
+    "@svg-maps/world": "2.0.0",
+    "lucide-react": "1.31.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260515.0",
+    "vite": "8.0.13",
+    "wrangler": "4.92.0"
+  }
+}
