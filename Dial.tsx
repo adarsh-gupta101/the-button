@@ -23,6 +23,7 @@ export function Dial({ remaining }: { remaining: number }) {
         : `M100 100 L100 14 A86 86 0 ${fraction > 0.5 ? 1 : 0} 1 ${ex} ${ey} Z`;
   return (
     <div className="dial" role="timer" aria-label={clock(seconds) + " left"}>
+      <div className="bezel">
       <svg viewBox="0 0 200 200" aria-hidden="true">
         <circle className="face" cx="100" cy="100" r="96" />
         <path className="left" d={wedge} />
@@ -50,12 +51,17 @@ export function Dial({ remaining }: { remaining: number }) {
             </text>
           );
         })}
-        <Hand className="hour" angle={hourAngle} length={44} />
-        <Hand className="minute" angle={minuteAngle} length={70} />
-        <Hand className="second" angle={secondAngle} length={78} tail={14} />
-        <circle className="pin" cx="100" cy="100" r="4.5" />
+        <g className="hands">
+          <Hand className="hour" angle={hourAngle} length={44} />
+          <Hand className="minute" angle={minuteAngle} length={70} />
+          <Hand className="second" angle={secondAngle} length={78} tail={14} />
+          <circle className="pin" cx="100" cy="100" r="4.5" />
+        </g>
       </svg>
-      <span>{clock(seconds)} left</span>
+      </div>
+      <span>
+        <b>{clock(seconds)}</b> left
+      </span>
     </div>
   );
 }

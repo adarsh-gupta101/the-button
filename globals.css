@@ -15,6 +15,7 @@
   --dot: rgba(20, 20, 26, 0.12);
   --timer-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), 0 4px 10px rgba(20, 20, 26, 0.06);
   --tile-bg: linear-gradient(180deg, #ffffff, #f6f6f3);
+  --face-bg: #fcfcfa;
   --tile-line: rgba(20, 20, 26, 0.06);
   --tile-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(20, 20, 26, 0.06),
     0 10px 24px rgba(20, 20, 26, 0.08), 0 24px 48px -12px rgba(20, 20, 26, 0.12);
@@ -45,6 +46,7 @@
   --dot: rgba(255, 255, 255, 0.13);
   --timer-shadow: 0 2px 0 rgba(0, 0, 0, 0.6), 0 0 40px rgba(255, 74, 64, 0.12);
   --tile-bg: linear-gradient(180deg, #1a1a1d, #111113);
+  --face-bg: #0d0d0f;
   --tile-line: rgba(0, 0, 0, 0.55);
   --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 2px 4px rgba(0, 0, 0, 0.5),
     0 16px 40px rgba(0, 0, 0, 0.55);
@@ -397,23 +399,31 @@ h1 .sep:after {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  margin: 24px auto 28px;
+  gap: 18px;
+  margin: 24px auto 30px;
+}
+/* The face sits in a raised ring, like the timer tiles. */
+.dial .bezel {
+  padding: 10px;
+  border-radius: 50%;
+  background: var(--tile-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--tile-shadow);
 }
 .dial svg {
-  width: clamp(200px, 24vw, 270px);
+  display: block;
+  width: clamp(190px, 22vw, 250px);
   height: auto;
   overflow: visible;
 }
 .dial .face {
-  fill: var(--surface);
-  stroke: var(--border-strong);
-  stroke-width: 2;
-  filter: drop-shadow(0 10px 22px rgb(0 0 0 / 0.12));
+  fill: var(--face-bg);
+  stroke: var(--border);
+  stroke-width: 1;
 }
 .dial .left {
   fill: var(--accent);
-  opacity: 0.14;
+  opacity: 0.13;
 }
 .dial .tick {
   stroke: var(--border-strong);
@@ -433,6 +443,9 @@ h1 .sep:after {
   font-weight: 700;
   text-anchor: middle;
   dominant-baseline: central;
+}
+.dial .hands {
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.22));
 }
 .dial .hand {
   stroke-linecap: round;
@@ -457,9 +470,23 @@ h1 .sep:after {
   stroke-width: 2;
 }
 .dial span {
-  font-size: 28px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 18px;
+  border-radius: 14px;
+  background: var(--tile-bg);
+  border: 1px solid var(--border);
+  box-shadow: var(--tile-shadow);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dial span b {
+  font-size: 26px;
   font-weight: 800;
-  letter-spacing: -0.8px;
+  letter-spacing: -0.6px;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
   text-shadow: var(--timer-shadow);
 }
@@ -1566,7 +1593,7 @@ textarea {
   .rail {
     position: absolute;
     top: clamp(20px, 4vh, 48px);
-    width: min(300px, calc(50% - 400px));
+    width: min(320px, calc(50% - 400px));
     display: flex;
     flex-direction: column;
     gap: 16px;
@@ -1628,39 +1655,73 @@ textarea {
   font-size: 13px;
 }
 .mini .spot {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 8px;
+  margin: 0 -8px;
   color: var(--text);
   text-decoration: none;
-  border-radius: 10px;
+  border-radius: 12px;
+  border-top: 0;
+  transition: background-color 0.15s;
 }
-.mini .spot:hover strong {
-  color: var(--accent);
+.mini .spot + .spot {
+  margin-top: 2px;
 }
-.mini .spot strong,
-.mini .spot small {
-  display: block;
+.mini .spot:hover {
+  background: var(--surface-2);
+}
+.mini .spot > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  white-space: normal;
+}
+.mini .spot strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-}
-.mini .spot strong em {
-  margin-right: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 11px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 .mini .spot small {
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mini .spot > svg {
   width: 14px;
   height: 14px;
+  margin-top: 3px;
   color: var(--muted);
   flex: none;
 }
+.mini .spot > .medal {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.mini .medal em {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid var(--surface);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+}
 .mini .logo {
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   flex: none;
   border-radius: 9px;
   padding: 4px;

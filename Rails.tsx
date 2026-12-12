@@ -40,12 +40,12 @@ export function Rails({
                 target="_blank"
                 rel="sponsored nofollow noopener noreferrer"
               >
-                <Logo id={s.id} title={s.title} />
+                <span className="medal">
+                  <Logo id={s.id} title={s.title} />
+                  {i === 0 && <em>#1</em>}
+                </span>
                 <span>
-                  <strong>
-                    {i === 0 && <em>#1</em>}
-                    {s.title}
-                  </strong>
+                  <strong title={s.title}>{s.title}</strong>
                   <small>{host(s.url)}</small>
                 </span>
                 <ExternalLink />
