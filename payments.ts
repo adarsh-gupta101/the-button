@@ -34,8 +34,18 @@ export async function dodo(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!r.ok) {
-    const body = (await r.json().catch(() => ({}))) as { code?: string };
-    throw new DodoError(method + " " + path, r.status, body.code ?? "");
+    const text = await r.text().catch(() => "");
+    let body: { code?: string; message?: string } = {};
+    try {
+      body = JSON.parse(text);
+    } catch {}
+    throw new DodoError(
+      method + " " + path,
+      r.status,
+      body.code ?? "",
+      // Dodo's explanation, for the logs. Never contains our key.
+      (body.message ?? text).slice(0, 300),
+    );
   }
   return r.json() as Promise<Record<string, any>>;
 }
@@ -43,8 +53,12 @@ export class DodoError extends Error {
   status: number;
   // Dodo's error code, such as INVALID_DISCOUNT_CODE.
   code: string;
-  constructor(what: string, status: number, code: string) {
-    super("Dodo " + what + " returned " + status + (code ? " " + code : ""));
+  constructor(what: string, status: number, code: string, detail = "") {
+    super(
+      "Dodo " + what + " returned " + status +
+        (code ? " " + code : "") +
+        (detail ? ": " + detail : ""),
+    );
     this.status = status;
     this.code = code;
   }
