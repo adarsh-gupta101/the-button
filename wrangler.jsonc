@@ -11,7 +11,7 @@
     // Dodo Payments. "test" uses test cards; switch to "live" with live keys and
     // live product IDs to take real money. Both products are one-time, USD,
     // with Pay What You Want on and a $5 minimum price.
-    "DODO_MODE": "test",
+    "DODO_MODE": "live",
     "DODO_SPONSOR_PRODUCT": "pdt_0Nttu8yqV2HtCByFeAel4",
     "DODO_SAVE_PRODUCT": "pdt_0NttuGkYW824j1HExsN3X",
     // Secrets are not kept here. Set them with `npx wrangler secret put NAME`:
