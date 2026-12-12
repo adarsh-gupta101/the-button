@@ -20,7 +20,7 @@ Change `GAME` in wrangler.jsonc (for example from `global` to `launch`) and depl
 
 ## Sponsors and paid time (Dodo Payments)
 
-Visitors can pay to put a title, link and short description on the Sponsors board, ranked by amount, or buy time: $5 per hour, up to 3 hours per purchase, never past 24:00:00. Bought time is added as soon as the payment clears. Every listing waits for approval at `/#admin` and then shows for 7 days. Rejecting a sponsor spot refunds it automatically; rejecting bought time hides the listing and keeps the time. A save paid after the clock hit zero is refunded automatically. The board stays hidden until payments are configured.
+Visitors can pay to put a title, link and short description on the Sponsors board, ranked by amount paid, or buy time: $5 per hour, up to 3 hours per purchase, never past 24:00:00. Bought time is added as soon as the payment clears. Every listing waits for approval at `/#admin` and then shows for 7 days. Rejecting a sponsor spot refunds it automatically; rejecting bought time hides the listing and keeps the time. A save paid after the clock hit zero is refunded automatically. The board stays hidden until payments are configured.
 
 1. In the Dodo Payments dashboard (start in test mode), create two **one-time** products in **USD** with **Pay What You Want** on and a **$5 minimum**: one for sponsor spots, one for buying time. Put their product IDs in `DODO_SPONSOR_PRODUCT` and `DODO_SAVE_PRODUCT` in wrangler.jsonc.
 2. Create an API key. Add a webhook endpoint for `https://<your-site>/api/dodo/webhook` with the `payment.succeeded` event and copy its signing secret (`whsec_…`).
@@ -28,7 +28,7 @@ Visitors can pay to put a title, link and short description on the Sponsors boar
 4. Deploy, buy a spot with a Dodo test card, approve it at `/#admin`.
 5. To take real money: complete Dodo's business verification, create the same products, key and webhook in live mode, set `DODO_MODE` to `live`, update the product IDs and the two Dodo secrets.
 
-Amounts are whole dollars from $5. Buyers can enter a Dodo discount code in the form (Dodo's own code box is turned off, so every order records its code). A code lowers what they pay, but rank and bought hours still use the amount they chose; without a code, only what was actually charged counts. Create codes in Dodo under Discounts, and give 100%-off codes a usage limit, since a free code with a high chosen amount would take the top spot.
+Amounts are whole dollars from $5. Buyers can enter a Dodo discount code in the form (Dodo's own code box is turned off, so every order records its code). The board shows and ranks by what each buyer actually paid after any code, before tax (keep Dodo prices tax-exclusive so this matches the amount chosen); for equal amounts, whoever paid first ranks higher. A 100%-off code pays $0 and ranks last. Bought hours use the amount chosen when a code was used, otherwise what was paid. Create codes in Dodo under Discounts.
 
 The server never trusts the webhook body: after checking the signature it fetches the payment from Dodo and matches it to the checkout it created. Webhook retries are harmless. Orders live in the current `GAME`, so changing `GAME` also starts a fresh sponsor board.
 

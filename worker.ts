@@ -168,6 +168,7 @@ async function webhook(req: Request, env: Env, room: Room) {
     payment.checkout_session_id,
     payment.payment_id,
     Number(payment.total_amount),
+    Number(payment.tax) || 0,
     (Array.isArray(payment.discounts) && payment.discounts.length > 0) ||
       !!payment.discount_id,
   );
@@ -229,7 +230,8 @@ type Order = OrderInput & {
   approved: number | null;
   expires: number | null;
   added: number;
-  // What Dodo charged, after any discount code and including tax.
+  // `amount` is what the buyer chose. `paid_amount` is what Dodo charged after
+  // any discount code, before tax. The board ranks and shows paid_amount.
   paid_amount: number | null;
 };
 type Clock = {
@@ -278,11 +280,14 @@ export class ButtonRoom extends DurableObject<Env> {
  DROP INDEX IF EXISTS high;
  CREATE INDEX IF NOT EXISTS saves ON events(remaining ASC,sequence ASC);
  CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,session TEXT UNIQUE,kind TEXT,title TEXT,url TEXT,description TEXT,amount INTEGER,status TEXT,payment TEXT,created INTEGER,paid INTEGER,approved INTEGER,expires INTEGER,added INTEGER);
- CREATE INDEX IF NOT EXISTS board ON orders(status,amount DESC);`);
+ DROP INDEX IF EXISTS board;`);
     if (!columns("orders").has("code"))
       this.sql.exec("ALTER TABLE orders ADD COLUMN code TEXT");
     if (!columns("orders").has("paid_amount"))
       this.sql.exec("ALTER TABLE orders ADD COLUMN paid_amount INTEGER");
+    this.sql.exec(
+      "CREATE INDEX IF NOT EXISTS ranking ON orders(status,paid_amount DESC,paid)",
+    );
     this.ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair("ping", "pong"),
     );
@@ -296,7 +301,8 @@ export class ButtonRoom extends DurableObject<Env> {
   sponsors(now: number) {
     return this.sql
       .exec<Sponsor>(
-        "SELECT id,kind,title,url,description,amount,added,expires FROM orders WHERE status='approved' AND expires>? ORDER BY amount DESC,approved LIMIT 10",
+        // Highest paid first; for equal amounts, whoever paid first.
+        "SELECT id,kind,title,url,description,coalesce(paid_amount,amount) AS amount,added,expires FROM orders WHERE status='approved' AND expires>? ORDER BY coalesce(paid_amount,amount) DESC,paid,id LIMIT 10",
         now,
       )
       .toArray();
@@ -334,6 +340,7 @@ export class ButtonRoom extends DurableObject<Env> {
     session: string,
     payment: string,
     total: number,
+    tax: number,
     discounted: boolean,
   ): { refund?: string; reason: string } {
     const order = this.sql
@@ -344,30 +351,27 @@ export class ButtonRoom extends DurableObject<Env> {
     if (order.status === "refund") return { refund: order.id, reason: late };
     if (order.status !== "open") return { reason: "" };
     const now = Date.now();
-    // A discount code buys the chosen amount for less. Without one, credit no
-    // more than was actually charged, in case the price was changed at checkout.
-    const amount = discounted
-      ? order.amount
-      : Math.min(order.amount, total || order.amount);
+    // Paid before tax, never more than the amount chosen. A 100%-off code pays 0.
+    const paid = Math.max(0, Math.min(order.amount, total - tax));
     if (order.kind !== "save") {
       this.sql.exec(
-        "UPDATE orders SET status='paid',payment=?,amount=?,paid=?,paid_amount=? WHERE id=?",
+        "UPDATE orders SET status='paid',payment=?,paid=?,paid_amount=? WHERE id=?",
         payment,
-        amount,
         now,
-        total,
+        paid,
         order.id,
       );
       return { reason: "" };
     }
-    const hours = saveHours(amount);
+    // A discount code buys the chosen hours for less; otherwise hours follow
+    // what was paid.
+    const hours = saveHours(discounted ? order.amount : paid);
     if (this.over() || !this.started() || hours < 1) {
       this.sql.exec(
-        "UPDATE orders SET status='refund',payment=?,amount=?,paid=?,paid_amount=? WHERE id=?",
+        "UPDATE orders SET status='refund',payment=?,paid=?,paid_amount=? WHERE id=?",
         payment,
-        amount,
         now,
-        total,
+        paid,
         order.id,
       );
       return { refund: order.id, reason: late };
@@ -377,11 +381,10 @@ export class ButtonRoom extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec("UPDATE clock SET deadline=?", next);
       this.sql.exec(
-        "UPDATE orders SET status='paid',payment=?,amount=?,paid=?,paid_amount=?,added=? WHERE id=?",
+        "UPDATE orders SET status='paid',payment=?,paid=?,paid_amount=?,added=? WHERE id=?",
         payment,
-        amount,
         now,
-        total,
+        paid,
         next - deadline,
         order.id,
       );

@@ -185,12 +185,13 @@ try {
       headers: { "Content-Type": "application/json", ...(origin && { Origin: origin }) },
       body: JSON.stringify(order),
     });
-  function pay(payment, session, total, key = signingKey, discounts = null) {
+  function pay(payment, session, total, key = signingKey, discounts = null, tax = 0) {
     dodo.payments.set(payment, {
       payment_id: payment,
       status: "succeeded",
       currency: "USD",
       total_amount: total,
+      tax,
       checkout_session_id: session,
       discounts,
     });
@@ -278,8 +279,8 @@ try {
   orders = await (await admin("/api/admin/orders")).json();
   assert.equal(orders.find((o) => o.id === spam.id).status, "refunded");
   assert.equal((await admin("/api/admin/decide", { id: spam.id, approve: true })).status, 409);
-  // Discount codes: invalid ones get a clear message; a valid one buys the
-  // chosen amount for less, so it ranks at the full amount.
+  // Discount codes: invalid ones get a clear message. The board ranks by what
+  // was actually paid before tax; equal amounts go to whoever paid first.
   const bad = await buy({ ...sponsor, title: "Bad", code: "badcode" });
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).error, "That discount code isn't valid.");
@@ -294,10 +295,34 @@ try {
   assert.equal(half.code, "HALF50");
   assert.equal(half.amount, 2000);
   assert.equal(half.paid_amount, 1000);
-  assert.equal(orders.find((o) => o.title === "Lowballer").amount, 500);
+  assert.equal(orders.find((o) => o.title === "Lowballer").paid_amount, 500);
   await admin("/api/admin/decide", { id: half.id, approve: true });
   board = (await viewer.next("state")).state.sponsors;
-  assert.deepEqual(board.map((s) => s.title), ["Acme Rockets", "Half Off", "Time Lord"]);
+  // Time Lord and Half Off both paid $10; Time Lord paid first.
+  assert.deepEqual(
+    board.map((s) => [s.title, s.amount]),
+    [["Acme Rockets", 2000], ["Time Lord", 1000], ["Half Off", 1000]],
+  );
+  // Tax added at checkout doesn't count; a 100%-off code paid $0 and ranks last.
+  await buy({ ...sponsor, title: "Taxed", amount: 1500 });
+  await pay("pay_6", "cks_6", 1770, signingKey, null, 270);
+  await buy({ ...sponsor, title: "Freebie", amount: 50000, code: "FREE100" });
+  await pay("pay_7", "cks_7", 0, signingKey, [{ code: "FREE100", type: "percentage" }]);
+  orders = await (await admin("/api/admin/orders")).json();
+  for (const title of ["Taxed", "Freebie"]) {
+    await admin("/api/admin/decide", { id: orders.find((o) => o.title === title).id, approve: true });
+    board = (await viewer.next("state")).state.sponsors;
+  }
+  assert.deepEqual(
+    board.map((s) => [s.title, s.amount]),
+    [
+      ["Acme Rockets", 2000],
+      ["Taxed", 1500],
+      ["Time Lord", 1000],
+      ["Half Off", 1000],
+      ["Freebie", 0],
+    ],
+  );
   viewer.ws.close();
   console.log(
     "Passed live sync, presence, voting, country detection, time bonus, rate limits, payments, moderation and 83 archived presses.",

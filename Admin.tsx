@@ -116,8 +116,8 @@ export default function Admin() {
           <h2>
             {o.title}
             <small>
-              {o.kind === "save" ? "Bought time" : "Sponsor spot"} ·{" "}
-              {dollars(o.amount)}
+              {o.kind === "save" ? "Bought time" : "Sponsor spot"} · paid{" "}
+              {dollars(o.paid_amount ?? o.amount)}
             </small>
           </h2>
           <a href={o.url} target="_blank" rel="noopener noreferrer nofollow">
@@ -136,7 +136,7 @@ export default function Admin() {
               {o.code && " · code " + o.code}
               {o.paid_amount != null &&
                 o.paid_amount !== o.amount &&
-                " · charged " + dollars(o.paid_amount)}
+                " · chose " + dollars(o.amount)}
               {o.payment && " · " + o.payment}
             </small>
           </p>

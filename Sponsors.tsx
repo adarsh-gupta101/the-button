@@ -67,9 +67,9 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
       </div>
       <p>
         {form.kind === "sponsor"
-          ? "Your link on the sponsor board, ranked by amount, for " +
+          ? "Your link on the sponsor board for " +
             promoDays +
-            " days after approval."
+            " days after approval. Ranked by amount paid; on a tie, whoever paid first ranks higher."
           : dollars(hourPrice) +
             " adds an hour to the clock the moment your payment clears (up to " +
             maxSaveHours +
@@ -133,10 +133,11 @@ function Buy({ kind, onClose }: { kind: Kind; onClose: () => void }) {
       <p>
         Minimum {dollars(minPrice)}, whole dollars.
         {form.code &&
-          " Your code is applied at checkout; your rank" +
-            (form.kind === "save" ? " and hours" : "") +
-            " still count the full " +
-            (cents > 0 ? dollars(cents) : "amount") +
+          " Your code is applied at checkout. Your rank is based on what you pay after the discount" +
+            (form.kind === "save"
+              ? "; your hours still count the full " +
+                (cents > 0 ? dollars(cents) : "amount")
+              : "") +
             "."}
       </p>
       {form.kind === "save" && (
