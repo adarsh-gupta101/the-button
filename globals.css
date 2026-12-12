@@ -129,8 +129,9 @@ button {
     background-color 0.15s,
     border-color 0.15s;
 }
+/* Only the colour, so buttons drawn with gradients (the big one) keep them. */
 button:hover {
-  background: var(--surface-2);
+  background-color: var(--surface-2);
 }
 button:focus-visible,
 a:focus-visible,
