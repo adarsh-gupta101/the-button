@@ -34,7 +34,7 @@ The server never trusts the webhook body: after checking the signature it fetche
 
 ## Human check (Cloudflare Turnstile)
 
-Each browser can press once every 10 seconds. To stop one script from posing as many browsers, presses can require Cloudflare Turnstile, which is invisible for most people:
+Each browser can press once every 5 seconds. To stop one script from posing as many browsers, presses can require Cloudflare Turnstile, which is invisible for most people:
 
 1. In the Cloudflare dashboard, open **Turnstile**, add a widget for your hostname (Managed or Invisible mode) and copy its keys.
 2. Put the site key in `TURNSTILE_SITE_KEY` in `wrangler.jsonc`.

@@ -137,7 +137,7 @@ try {
   // The same browser must wait out the cooldown before pressing again.
   a.ws.send("press");
   const cooldown = await a.next("skip");
-  assert.ok(cooldown.wait > 9000 && cooldown.wait <= 10000);
+  assert.ok(cooldown.wait > 4000 && cooldown.wait <= 5000);
   b.ws.send("react:1:2");
   assert.equal((await a.next("reaction")).emoji, 2);
   b.ws.send("react:1:3");
